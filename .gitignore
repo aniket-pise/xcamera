@@ -1,0 +1,43 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+
+migrate_working_dir/
+
+# IntelliJ / Android Studio
+*.iml
+*.ipr
+*.iws
+
+.idea/
+
+# Visual Studio Code
+.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+
+/pubspec.lock
+/build/
+/coverage/
+
+.dart_tool/
+.flutter-plugins-dependencies
+
+# Platform-specific
+android/.gradle/
+android/local.properties
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Flutter.podspec
+macos/Pods/
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/

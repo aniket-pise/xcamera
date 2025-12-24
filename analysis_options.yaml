@@ -1,0 +1,16 @@
+# Include the flutter_lints package for standard linting rules
+include: package:flutter_lints/flutter.yaml
+
+# Additional information about this file can be found at
+# https://dart.dev/guides/language/analysis-options
+#
+# This configuration file is used to specify various linting rules and other
+# settings related to code analysis.
+
+# Flutter specific settings for code formatting
+formatter:
+  # Preserve trailing commas in function calls for better readability
+  trailing_commas: preserve
+
+# Example of custom configuration options can be added below
+# Ensure to follow the Flutter professional commenting pattern when adding new rules

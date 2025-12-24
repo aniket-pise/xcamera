@@ -1,0 +1,90 @@
+# Name of the package
+name: xcamera
+
+# Description of the package
+description: >
+  An FFI-based Flutter package designed to help Linux developers access and interact with cameras.
+  This package utilizes Video4Linux (V4L2) to retrieve camera information, stream video, and
+  capture images. It simplifies integrating camera functionality into Flutter Linux applications,
+  providing an efficient and platform-specific solution for camera access.
+
+# Version of the package
+version: 0.0.1
+
+# Homepage URL
+homepage: https://github.com/aniket-pise/xcamera
+
+# The source code repository for the package.
+#
+# This URL points to the official Git repository where the package's source
+# code is hosted. It is used by developers to access the source, report issues,
+# and contribute to the project.
+repository: https://github.com/aniket-pise/xcamera
+
+# Specifies the platforms supported by the package.
+#
+# This section declares which operating systems or environments the package is
+# designed to work on. For this package, only 'linux' is supported, indicating
+# that it is not intended for use on other platforms like Windows, macOS,
+# Android, or iOS.
+platforms:
+  linux:
+
+# SDK and environment configuration for the xcamera package.
+#
+# The `environment` section specifies the required versions of the Dart SDK and 
+# Flutter SDK to ensure compatibility with the package. It helps prevent issues 
+# arising from using incompatible versions.
+#
+# The `sdk` version is set to `^3.9.2`, which ensures compatibility with 
+# Dart 3.9.x and above. The Flutter version is specified as `>=1.17.0`, 
+# ensuring that the package works with Flutter versions from 1.17.0 onward.
+environment:
+    sdk: ^3.9.2          # Dart SDK version, compatible with Dart 3.9.x and above
+    flutter: ">=1.17.0"  # Minimum Flutter version required for compatibility
+
+# Core dependencies required for the xcamera package.
+#
+# The `flutter` SDK is essential for any Flutter project, providing the
+# necessary framework and tools to build and run the app on multiple platforms,
+# including iOS, Android, web, and desktop. All Flutter applications rely on
+# this SDK to function.
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cross_file: ^0.3.4+2                      # Cross-platform file handling
+  ffi: ^2.1.4                               # For calling native code via FFI
+  path_provider: ^2.1.5                     # Access to file system paths
+  path: ^1.9.1                              # Utility for file system path manipulation
+  path_provider_platform_interface: ^2.1.2  # Platform interface for path_provider
+
+# Development dependencies for testing, linting, and ensuring code quality.
+#
+# The `flutter_test` package is included to facilitate unit and widget testing
+# within the Flutter environment. It provides the necessary tools to write 
+# tests and ensure that the application functions as expected during development.
+#
+# The `flutter_lints` package is used to enforce coding standards and best 
+# practices across the project. It ensures consistent code style and helps 
+# prevent common mistakes, making the codebase easier to maintain.
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  # Linting package to enforce coding best practices
+  flutter_lints: ^6.0.0
+
+# Flutter-specific configuration for the xcamera package.
+#
+# This section contains the configuration for Flutter-related assets, such as
+# native libraries that the package needs to access during runtime. 
+# The "assets" field below specifies the path to the native shared library 
+# (libxcamera.so) required for the package's functionality. 
+#
+# Ensure that the specified asset file is placed correctly in the assets 
+# directory for the project to build and function properly.
+flutter:
+  assets:
+    # Path to a native library asset
+    - assets/library/libxcamera.so
