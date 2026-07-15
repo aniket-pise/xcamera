@@ -1,3 +1,5 @@
+# analysis_options.yaml
+
 # Include the flutter_lints package for standard linting rules
 include: package:flutter_lints/flutter.yaml
 
@@ -9,6 +11,9 @@ include: package:flutter_lints/flutter.yaml
 
 # Flutter specific settings for code formatting
 formatter:
+  # Set the page width for code formatting
+  page_width: 160
+
   # Preserve trailing commas in function calls for better readability
   trailing_commas: preserve
 

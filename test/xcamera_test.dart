@@ -1,358 +1,343 @@
-// File Path: xcamera/test/xcamera.dart
+// test/xcamera_test.dart
 
-import 'dart:async';
-import 'dart:ui';
-
+import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import 'package:xcamera/xcamera.dart';
-import 'package:xcamera/src/ffi/enum/enum.dart';
+import 'package:xcamera/src/presentation/controller/camera_controller.dart';
+import 'package:xcamera/src/application/use_cases/initialize_use_case.dart';
+import 'package:xcamera/src/application/use_cases/dispose_use_case.dart';
+import 'package:xcamera/src/application/use_cases/start_streaming_use_case.dart';
+import 'package:xcamera/src/application/use_cases/stop_streaming_use_case.dart';
+import 'package:xcamera/src/data/repositories/camera_repository_impl.dart';
 
-import 'data/invalid_test_data.dart';
-import 'data/test_data_factory.dart';
-import 'helpers/test_helpers.dart';
-
-part 'groups/device_discovery.dart';
-part 'groups/controller/creation.dart';
-part 'groups/controller/lifecycle.dart';
-part 'groups/controller/operations.dart';
-part 'groups/enumeration/frame_interval.dart';
-part 'groups/enumeration/frame_sizes.dart';
-part 'groups/enumeration/pixel_format.dart';
-
-/// Main Test Suite Entry Point
-///
-/// Orchestrates the complete XCamera plugin test suite with proper
-/// environment setup, test isolation, and resource cleanup.
-///
-/// Test Organization:
-/// - Device Discovery: Camera detection and metadata validation
-/// - Pixel Format Enumeration: Format discovery and validation
-/// - Frame Size Enumeration: Resolution discovery and validation
-/// - Frame Interval Enumeration: FPS range discovery and validation
-/// - Controller Tests: Creation, lifecycle, and operational tests
 void main() {
-  /// Configures the test environment before any tests run:
-  /// - Initializes Flutter test bindings
-  /// - Sets up fake path provider to avoid plugin exceptions
-  /// - Prepares temporary directory management
-  setUpAll(() {
-    TestConfig.setupTestEnvironment();
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const MethodChannel channel = MethodChannel('xcamera');
+
+  const testCamera = CameraDescription(
+    index: 0,
+    node: '/dev/video0',
+    name: 'Integrated Camera',
+    driver: 'uvcvideo',
+    driverVersion: '5.15.0',
+    driverCapabilityBitmask: 0x84200001,
+    driverCapabilities: {},
+    deviceCapabilityBitmask: 0x04200001,
+    deviceCapabilities: {},
+    busInfo: 'usb-0000:00:14.0-1',
+  );
+
+  bool? lastEnableAudioReceived;
+
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+      if (methodCall.method == 'availableCameras') {
+        return [
+          {
+            'index': 0,
+            'node': '/dev/video0',
+            'name': 'Integrated Camera',
+            'driver': 'uvcvideo',
+            'driverVersion': '5.15.0',
+            'driverCapabilityBitmask': 0x84200001,
+            'deviceCapabilityBitmask': 0x04200001,
+            'busInfo': 'usb-0000:00:14.0-1',
+          },
+        ];
+      } else if (methodCall.method == 'getSupportedFormats') {
+        expect(methodCall.arguments['node'], '/dev/video0');
+        return [
+          {
+            'pixelFormat': 1196444237,
+            'pixelFormatName': 'Motion-JPEG',
+            'width': 640,
+            'height': 480,
+            'fps': [30.0, 15.0],
+          },
+        ];
+      } else if (methodCall.method == 'enumerateFrameSizes') {
+        expect(methodCall.arguments['node'], '/dev/video0');
+        expect(methodCall.arguments['pixelFormat'], 1196444237);
+        return [
+          {
+            'index': 0,
+            'pixelFormat': 1196444237,
+            'type': 1,
+            'value': {
+              'discrete': {'width': 640.0, 'height': 480.0},
+            },
+          },
+        ];
+      } else if (methodCall.method == 'enumerateFrameIntervals') {
+        expect(methodCall.arguments['node'], '/dev/video0');
+        expect(methodCall.arguments['pixelFormat'], 1196444237);
+        expect(methodCall.arguments['width'], 640);
+        expect(methodCall.arguments['height'], 480);
+        return [
+          {
+            'index': 0,
+            'pixelFormat': 1196444237,
+            'width': 640,
+            'height': 480,
+            'type': 1,
+            'value': {
+              'discrete': {'numerator': 1, 'denominator': 30},
+            },
+          },
+        ];
+      } else if (methodCall.method == 'initializeCamera') {
+        expect(methodCall.arguments['node'], '/dev/video0');
+        return 42;
+      } else if (methodCall.method == 'disposeCamera') {
+        expect(methodCall.arguments['textureId'], 42);
+        return null;
+      } else if (methodCall.method == 'startStreaming') {
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['node'], '/dev/video0');
+        expect(methodCall.arguments['width'], 640);
+        expect(methodCall.arguments['height'], 480);
+        expect(methodCall.arguments['pixelFormat'], 1196444237);
+        return null;
+      } else if (methodCall.method == 'stopStreaming') {
+        expect(methodCall.arguments['textureId'], 42);
+        return null;
+      } else if (methodCall.method == 'takePicture') {
+        expect(methodCall.arguments['textureId'], 42);
+        final File file = File('/tmp/snap_mock.png');
+        await file.writeAsBytes(Uint8List.fromList([137, 80, 78, 71]));
+        return '/tmp/snap_mock.png';
+      } else if (methodCall.method == 'startRecording') {
+        expect(methodCall.arguments['textureId'], 42);
+        lastEnableAudioReceived = methodCall.arguments['enableAudio'];
+        return null;
+      } else if (methodCall.method == 'stopRecording') {
+        expect(methodCall.arguments['textureId'], 42);
+        return '/tmp/rec_mock.mp4';
+      } else if (methodCall.method == 'pauseRecording') {
+        expect(methodCall.arguments['textureId'], 42);
+        return null;
+      } else if (methodCall.method == 'pausePreview') {
+        expect(methodCall.arguments['textureId'], 42);
+        return null;
+      } else if (methodCall.method == 'resumePreview') {
+        expect(methodCall.arguments['textureId'], 42);
+        return null;
+      }
+      return null;
+    });
   });
 
-  /// Cleans up test environment after all tests complete:
-  /// - Deletes all temporary directories created during tests
-  /// - Releases any held resources
-  /// - Ensures clean state for subsequent test runs
-  tearDownAll(() {
-    TestConfig.cleanupTestEnvironment();
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
   });
 
-  /// Comprehensive test suite organized by functional areas to ensure
-  /// complete coverage of XCamera plugin functionality.
-  group('XCamera Plugin Tests', () {
-    /// Manages test data with isolation to prevent test interference.
-    /// Each test group gets fresh data instances.
-    late TestDataManager testDataManager;
+  test('availableCameras returns correct description', () async {
+    final cameras = await availableCameras();
+    expect(cameras.length, 1);
+    final camera = cameras.first;
+    expect(camera.index, 0);
+    expect(camera.node, '/dev/video0');
+    expect(camera.name, 'Integrated Camera');
+    expect(camera.driver, 'uvcvideo');
+    expect(camera.driverVersion, '5.15.0');
+    expect(camera.driverCapabilityBitmask, 0x84200001);
+    expect(camera.deviceCapabilityBitmask, 0x04200001);
+    expect(camera.busInfo, 'usb-0000:00:14.0-1');
+    expect(
+      camera.deviceCapabilities.contains(DeviceCapability.videoCapture),
+      true,
+    );
+  });
 
-    setUp(() {
-      testDataManager = TestDataManager();
-    });
+  test('getSupportedFormats returns correct formats', () async {
+    final formats = await CameraController.getSupportedFormats(testCamera);
+    expect(formats.length, 1);
+    final format = formats.first;
+    expect(format.pixelFormat, 1196444237);
+    expect(format.pixelFormatName, 'Motion-JPEG');
+    expect(format.width, 640);
+    expect(format.height, 480);
+    expect(format.fps, [30.0, 15.0]);
+  });
 
-    tearDown(() async {
-      testDataManager.clearCache();
-    });
+  test(
+    'enumerateFrameSizes and enumerateFrameIntervals return correct values',
+    () async {
+      final sizes = await CameraController.enumerateFrameSizes(
+        deviceNode: '/dev/video0',
+        pixelFormatBitmask: 1196444237,
+      );
+      expect(sizes.length, 1);
+      expect(sizes.first.type, FrameSizeType.discrete);
+      expect(sizes.first.discrete, const Size(640, 480));
 
-    /// Tests camera device discovery functionality including:
-    /// - Camera detection and enumeration
-    /// - Metadata validation for discovered devices
-    /// - Empty camera list handling
-    group('Device Discovery', () {
-      test('should discover available cameras and validate metadata', () async {
-        // Arrange & Act: Discover available cameras
-        final cameras = await testDataManager.getCameras();
+      final intervals = await CameraController.enumerateFrameIntervals(
+        deviceNode: '/dev/video0',
+        pixelFormatBitmask: 1196444237,
+        frameSize: const Size(640, 480),
+      );
+      expect(intervals.length, 1);
+      expect(intervals.first.type, FrameIntervalType.discrete);
+      expect(intervals.first.fps, 30.0);
+    },
+  );
 
-        // Assert: Validate discovered camera metadata
-        DeviceDiscoveryTestRunner.run(cameras);
-      });
-    });
+  test(
+    'initializeCamera and disposeCamera initialize and dispose camera texture',
+    () async {
+      final repository = CameraRepositoryImpl();
+      final textureId = await InitializeUseCase(repository)(testCamera);
+      expect(textureId, 42);
 
-    /// Tests pixel format enumeration functionality including:
-    /// - Format discovery for specific cameras
-    /// - Deep and shallow scan validation
-    /// - Error handling for invalid devices
-    group('Pixel Format Enumeration', () {
-      late CameraDescription testCamera;
+      await DisposeUseCase(repository)(textureId);
+    },
+  );
 
-      setUp(() async {
-        testCamera = await testDataManager.getFirstCamera();
-      });
+  test(
+    'startStreaming and stopStreaming start and stop camera stream',
+    () async {
+      final repository = CameraRepositoryImpl();
+      await StartStreamingUseCase(repository)(
+        textureId: 42,
+        node: '/dev/video0',
+        width: 640,
+        height: 480,
+        pixelFormat: 1196444237,
+      );
 
-      test('should throw CameraException for non-existent device', () {
-        // Arrange: Create non-existent camera description
-        final nonExistentCamera = TestDataFactory.createNonExistentCamera();
+      await StopStreamingUseCase(repository)(42);
+    },
+  );
 
-        // Act & Assert: Verify proper exception for invalid device
-        expect(
-          () async => await enumeratePixelFormats(camera: nonExistentCamera),
-          throwsA(isA<CameraException>()),
-        );
-      });
+  test(
+    'CameraController manages the camera lifecycle and auto-detection',
+    () async {
+      final controller = CameraController(testCamera, ResolutionPreset.medium);
+      expect(controller.isInitialized, false);
+      expect(controller.isStreaming, false);
 
-      test('should enumerate pixel formats without deep scan', () async {
-        // Act: Enumerate formats without deep scan
-        final formats = await testDataManager.getPixelFormats(testCamera, deepScan: false);
+      await controller.initialize();
+      expect(controller.isInitialized, true);
+      expect(controller.pixelFormatBitmask, 1196444237);
+      expect(controller.resolution, const Size(640, 480));
+      expect(controller.frameInterval, 33333);
+      expect(controller.textureId, 42);
+      expect(controller.isStreaming, false);
 
-        // Assert: Validate enumerated formats
-        PixelFormatTestRunner.run(formats, deepScan: false);
-      });
+      await controller.startStream();
+      expect(controller.isStreaming, true);
+      expect(controller.isStreamingPaused, false);
 
-      test('should enumerate pixel formats with deep scan', () async {
-        // Act: Enumerate formats with deep scan
-        final formats = await testDataManager.getPixelFormats(testCamera, deepScan: true);
+      await controller.stopStream();
+      expect(controller.isStreaming, false);
+      expect(controller.isStreamingPaused, true);
 
-        // Assert: Validate enumerated formats with recursive size validation
-        PixelFormatTestRunner.run(formats, deepScan: true);
-      });
-    });
+      await controller.dispose();
+      expect(controller.isInitialized, false);
+      expect(controller.textureId, null);
+      expect(controller.isStreaming, false);
+      expect(controller.isStreamingPaused, true);
+    },
+  );
 
-    /// Tests frame size enumeration functionality including:
-    /// - Resolution discovery for specific formats
-    /// - Size type validation (discrete, continuous, stepwise)
-    /// - Error handling for invalid parameters
-    group('Frame Size Enumeration', () {
-      late CameraDescription testCamera;
-      late List<PixelFormat> testPixelFormats;
+  test('takePicture captures snapshot XFile', () async {
+    final controller = CameraController(testCamera, ResolutionPreset.medium);
+    await controller.initialize();
+    await controller.startStream();
 
-      setUp(() async {
-        testCamera = await testDataManager.getFirstCamera();
-        testPixelFormats = await testDataManager.getPixelFormats(testCamera);
-      });
+    final photo = await controller.takePicture();
+    expect(photo, isA<XFile>());
+    final bytes = await photo.readAsBytes();
+    expect(bytes.sublist(0, 4), [137, 80, 78, 71]);
 
-      test('should throw appropriate exceptions for invalid inputs', () {
-        // Act & Assert: Validate error handling for invalid inputs
-        FrameSizeTestRunner.runInvalidInputTests(
-          validDeviceNode: testCamera.node,
-          validPixelFormatBitmask: testPixelFormats.first.pixelFormatBitmask,
-        );
-      });
+    await controller.dispose();
+  });
 
-      test('should enumerate frame sizes without deep scan', () async {
-        // Act: Enumerate frame sizes without deep scan
-        final sizes = await enumerateFrameSizes(
-          deviceNode: testCamera.node,
-          pixelFormatBitmask: testPixelFormats.first.pixelFormatBitmask,
-        );
+  test('CameraController synchronous constructor and CameraValue properties', () async {
+    final controller = CameraController(testCamera, ResolutionPreset.high);
 
-        // Assert: Validate enumerated frame sizes
-        FrameSizeTestRunner.run(sizes, deepScan: false);
-      });
+    expect(controller.value.isInitialized, false);
+    expect(controller.value.isRecordingVideo, false);
+    expect(controller.value.isRecordingPaused, false);
+    expect(controller.value.isStreamingImages, false);
+    expect(controller.value.previewSize, null);
+    expect(controller.value.aspectRatio, 1.0);
 
-      test('should enumerate frame sizes with deep scan', () async {
-        // Act: Enumerate frame sizes with deep scan
-        final sizes = await enumerateFrameSizes(
-          deviceNode: testCamera.node,
-          pixelFormatBitmask: testPixelFormats.first.pixelFormatBitmask,
-          deepScan: true,
-        );
+    await controller.initialize();
 
-        // Assert: Validate enumerated frame sizes with recursive interval validation
-        FrameSizeTestRunner.run(sizes, deepScan: true);
-      });
-    });
+    expect(controller.value.isInitialized, true);
+    expect(controller.value.previewSize, const Size(640, 480));
+    expect(controller.value.aspectRatio, 640 / 480);
+    expect(controller.value.isStreamingImages, false);
 
-    /// Tests frame interval enumeration functionality including:
-    /// - FPS range discovery for specific formats and sizes
-    /// - Interval type validation (discrete, continuous, stepwise)
-    /// - Error handling for invalid parameters
-    group('Frame Interval Enumeration', () {
-      late CameraDescription testCamera;
-      late List<PixelFormat> testPixelFormats;
+    await controller.startStream();
+    expect(controller.value.isStreamingImages, true);
 
-      setUp(() async {
-        testCamera = await testDataManager.getFirstCamera();
-        testPixelFormats = await testDataManager.getPixelFormats(testCamera);
-      });
+    await controller.stopStream();
+    expect(controller.value.isStreamingImages, false);
 
-      test('should throw appropriate exceptions for invalid inputs', () async {
-        // Arrange: Get valid frame size for testing
-        final frameSizes = await enumerateFrameSizes(
-          deviceNode: testCamera.node,
-          pixelFormatBitmask: testPixelFormats.first.pixelFormatBitmask,
-        );
+    await controller.dispose();
+  });
 
-        final validFrameSize = frameSizes.first.discrete!;
+  test('CameraController video recording pause/resume lifecycle', () async {
+    final controller = CameraController(testCamera, ResolutionPreset.medium);
+    await controller.initialize();
+    await controller.startStream();
 
-        // Act & Assert: Validate error handling for invalid inputs
-        FrameIntervalTestRunner.runInvalidInputTests(
-          validDeviceNode: testCamera.node,
-          validPixelFormatBitmask: testPixelFormats.first.pixelFormatBitmask,
-          validFrameSize: validFrameSize,
-        );
-      });
+    expect(controller.value.isRecordingVideo, false);
 
-      test('should enumerate frame intervals for a specific format and size', () async {
-        // Arrange: Get valid frame size for interval enumeration
-        final frameSizes = await enumerateFrameSizes(
-          deviceNode: testCamera.node,
-          pixelFormatBitmask: testPixelFormats.first.pixelFormatBitmask,
-        );
+    await controller.startVideoRecording();
+    expect(controller.value.isRecordingVideo, true);
+    expect(controller.value.isRecordingPaused, false);
 
-        final validFrameSize = frameSizes.first.discrete!;
+    await controller.pauseVideoRecording();
+    expect(controller.value.isRecordingVideo, true);
+    expect(controller.value.isRecordingPaused, true);
 
-        // Act: Enumerate frame intervals
-        final intervals = await enumerateFrameIntervals(
-          deviceNode: testCamera.node,
-          pixelFormatBitmask: testPixelFormats.first.pixelFormatBitmask,
-          frameSize: validFrameSize,
-        );
+    await controller.resumeVideoRecording();
+    expect(controller.value.isRecordingVideo, true);
+    expect(controller.value.isRecordingPaused, false);
 
-        // Assert: Validate enumerated frame intervals
-        FrameIntervalTestRunner.run(intervals);
-      });
-    });
+    final videoFile = await controller.stopVideoRecording();
+    expect(videoFile, isA<XFile>());
+    expect(videoFile.path, '/tmp/rec_mock.mp4');
+    expect(controller.value.isRecordingVideo, false);
+    expect(controller.value.isRecordingPaused, false);
 
-    /// Tests CameraController functionality including:
-    /// - Controller creation and initialization
-    /// - Streaming operations and state management
-    /// - Picture capture functionality
-    /// - Resource cleanup and disposal
-    group('Camera Controller', () {
-      late CameraDescription testCamera;
-      late List<PixelFormat> testPixelFormats;
+    await controller.dispose();
+  });
 
-      setUp(() async {
-        testCamera = await testDataManager.getFirstCamera();
-        testPixelFormats = await testDataManager.getPixelFormats(testCamera);
-      });
+  test('CameraController startVideoRecording with enableAudio: false', () async {
+    lastEnableAudioReceived = null;
+    final controller = CameraController(testCamera, ResolutionPreset.medium);
+    await controller.initialize();
+    await controller.startStream();
 
-      /// Tests controller creation under various conditions including
-      /// invalid inputs, auto-detection, and full specification.
-      group('Creation', () {
-        test('should throw appropriate exceptions for invalid inputs', () {
-          // Act & Assert: Validate error handling for invalid creation parameters
-          ControllerCreationTestRunner.runInvalidInputTests(
-            validCamera: testCamera,
-            validPixelFormatBitmask: testPixelFormats.first.pixelFormatBitmask,
-          );
-        });
+    await controller.startVideoRecording(enableAudio: false);
+    expect(lastEnableAudioReceived, false);
 
-        test('should succeed with fully specified parameters', () async {
-          // Act: Create controller with full specification
-          final controller = await ControllerCreationTestRunner.createWithFullSpecification(
-            camera: testCamera,
-            pixelFormatBitmask: testPixelFormats.first.pixelFormatBitmask,
-          );
+    await controller.dispose();
+  });
 
-          // Cleanup: Ensure controller is disposed after test
-          await controller.dispose();
-        });
+  test('CameraController preview pause/resume lifecycle', () async {
+    final controller = CameraController(testCamera, ResolutionPreset.medium);
+    await controller.initialize();
+    await controller.startStream();
 
-        test('should succeed with auto-detected settings', () async {
-          // Act: Create controller with auto-detected settings
-          final controller = await ControllerCreationTestRunner.createWithAutoDetection(testCamera);
+    expect(controller.value.isPreviewPaused, false);
+    expect(controller.isPreviewPaused, false);
 
-          // Cleanup: Ensure controller is disposed after test
-          await controller.dispose();
-        });
-      });
+    await controller.pausePreview();
+    expect(controller.value.isPreviewPaused, true);
+    expect(controller.isPreviewPaused, true);
 
-      /// Tests controller lifecycle management including initialization,
-      /// state validation, and error conditions.
-      group('Lifecycle', () {
-        test('methods should behave correctly on uninitialized controller', () async {
-          // Arrange: Create but do not initialize controller
-          final controller = await CameraController.create(testCamera);
+    await controller.resumePreview();
+    expect(controller.value.isPreviewPaused, false);
+    expect(controller.isPreviewPaused, false);
 
-          // Act & Assert: Validate method behavior on uninitialized controller
-          await ControllerLifecycleTestRunner.runUninitializedControllerTest(controller);
-
-          // Cleanup: Ensure controller is disposed after test
-          await controller.dispose();
-        });
-
-        test('initialize() should throw ArgumentError for invalid bufferCount', () async {
-          // Arrange: Create controller for testing
-          final controller = await CameraController.create(testCamera);
-
-          // Act & Assert: Validate buffer count validation
-          expect(
-            () async => await controller.initialize(bufferCount: 0),
-            throwsA(isA<ArgumentError>()),
-          );
-
-          expect(
-            () async => await controller.initialize(bufferCount: -1),
-            throwsA(isA<ArgumentError>()),
-          );
-
-          // Cleanup: Ensure controller is disposed after test
-          await controller.dispose();
-        });
-
-        test('initialize() should correctly initialize the controller', () async {
-          // Arrange: Create controller for testing
-          final controller = await CameraController.create(testCamera);
-
-          // Act: Initialize the controller
-          await controller.initialize();
-
-          // Assert: Validate controller is properly initialized
-          expect(controller.isInitialized.value, isTrue);
-
-          // Cleanup: Ensure controller is disposed after test
-          await controller.dispose();
-        });
-
-        test('initialize() should throw when called on initialized controller', () async {
-          // Arrange: Create and initialize controller
-          final controller = await CameraController.create(testCamera);
-          await controller.initialize();
-
-          // Act & Assert: Validate double initialization prevention
-          expect(
-            () async => await controller.initialize(),
-            throwsA(isA<StreamInitializationException>()),
-          );
-
-          // Cleanup: Ensure controller is disposed after test
-          await controller.dispose();
-        });
-      });
-
-      /// Tests controller operational functionality including streaming,
-      /// picture capture, pause/resume, and error conditions.
-      group('Operations', () {
-        late CameraController controller;
-
-        setUp(() async {
-          // Create and initialize controller for operational tests
-          controller = await CameraController.create(testCamera);
-          await controller.initialize();
-        });
-
-        tearDown(() async {
-          // Ensure controller is properly disposed after each test
-          await controller.dispose();
-        });
-
-        test('should handle image streaming lifecycle correctly', () async {
-          // Act & Assert: Validate complete streaming lifecycle
-          await ControllerOperationsTestRunner.runStreamingLifecycleTest(controller);
-        });
-
-        test('takePicture() should throw when stream is not active', () async {
-          // Act & Assert: Validate picture capture requires active stream
-          expect(
-            () => controller.takePicture(),
-            throwsA(isA<StreamCaptureException>()),
-          );
-        });
-
-        test('dispose() should clean up all resources correctly', () async {
-          // Act & Assert: Validate proper resource cleanup
-          await ControllerLifecycleTestRunner.runDisposeTest(controller);
-        });
-      });
-    });
+    await controller.dispose();
   });
 }

@@ -3,41 +3,32 @@
 *.log
 *.pyc
 *.swp
-
 .DS_Store
 .atom/
+.build/
 .buildlog/
 .history
 .svn/
-
+.swiftpm/
 migrate_working_dir/
 
-# IntelliJ / Android Studio
+# IntelliJ related
 *.iml
 *.ipr
 *.iws
-
 .idea/
 
-# Visual Studio Code
-.vscode/
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
 
 # Flutter/Dart/Pub related
-**/doc/api/
-
+# Libraries should not include pubspec.lock, per https://dart.dev/guides/libraries/private-files#pubspeclock.
 /pubspec.lock
-/build/
-/coverage/
-
+**/doc/api/
 .dart_tool/
 .flutter-plugins-dependencies
-
-# Platform-specific
-android/.gradle/
-android/local.properties
-ios/Pods/
-ios/.symlinks/
-ios/Flutter/Flutter.podspec
-macos/Pods/
-windows/flutter/ephemeral/
-linux/flutter/ephemeral/
+/build/
+/coverage/
+/compile_commands.json
