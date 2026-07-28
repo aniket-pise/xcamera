@@ -20,11 +20,32 @@ import '../../application/use_cases/start_streaming_use_case.dart';
 import '../../application/use_cases/stop_recording_use_case.dart';
 import '../../application/use_cases/stop_streaming_use_case.dart';
 import '../../application/use_cases/take_picture_use_case.dart';
+import '../../application/use_cases/get_supported_controls_use_case.dart';
+import '../../application/use_cases/set_control_use_case.dart';
+import '../../application/use_cases/set_rotation_and_mirror_use_case.dart';
+import '../../application/use_cases/get_performance_metrics_use_case.dart';
+import '../../application/use_cases/save_pre_roll_video_use_case.dart';
+import '../../application/use_cases/start_motion_detection_use_case.dart';
+import '../../application/use_cases/stop_motion_detection_use_case.dart';
+import '../../application/use_cases/start_virtual_camera_use_case.dart';
+import '../../application/use_cases/stop_virtual_camera_use_case.dart';
+import '../../application/use_cases/set_watermark_config_use_case.dart';
+import '../../application/use_cases/set_digital_zoom_use_case.dart';
+import '../../application/use_cases/set_camera_assist_overlays_use_case.dart';
+import '../../application/use_cases/set_night_vision_use_case.dart';
+import '../../application/use_cases/set_chroma_key_use_case.dart';
+import '../../application/use_cases/set_fisheye_correction_use_case.dart';
+import '../../application/use_cases/export_dma_buf_use_case.dart';
 import '../../core/di/service_locator.dart';
 import '../../core/errors/camera_exception.dart';
 import '../../core/extensions/size_extension.dart';
 import '../../domain/entities/camera_description.dart';
 import '../../domain/entities/camera_image.dart';
+import '../../domain/entities/v4l2_control.dart';
+import '../../domain/entities/device_connection.dart';
+import '../../domain/entities/motion_snapshot.dart';
+import '../../domain/entities/performance_metrics.dart';
+import '../../domain/repositories/camera_repository.dart';
 import '../../domain/value_objects/frame_interval.dart';
 import '../../domain/value_objects/frame_size.dart';
 import '../../domain/value_objects/video_format.dart';
@@ -550,6 +571,24 @@ class CameraController extends ValueNotifier<CameraValue> {
     );
   }
 
+  /// Retrieves all supported hardware V4L2 controls for this camera.
+  ///
+  /// This method queries the V4L2 device for all available controls such as
+  /// brightness, contrast, exposure, focus, white balance, and other
+  /// camera parameters.
+  ///
+  /// Returns a [Future] that completes with a list of [V4L2Control] objects
+  /// describing all available hardware controls.
+  ///
+  /// Throws a [CameraException] if the control query fails.
+  Future<List<V4L2Control>> getSupportedControls() async {
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to retrieve supported controls for this camera.
+    return await sl<GetSupportedControlsUseCase>()(description.node);
+  }
+
   /// Initializes the camera, allocating native texture and V4L2 capture resources.
   ///
   /// This method performs the complete camera initialization sequence:
@@ -638,11 +677,71 @@ class CameraController extends ValueNotifier<CameraValue> {
     }
   }
 
+  /// Disposes the camera controller and releases all resources.
+  ///
+  /// This method performs a complete cleanup of the camera controller,
+  /// stopping any active streams or recordings, disposing the texture,
+  /// and releasing all state notifiers.
+  ///
+  /// The controller should not be used after calling this method.
+  @override
+  Future<void> dispose() async {
+    // Cancel image stream subscription if active.
+    if (value.isImageStreaming) {
+      await _imageStreamSubscription?.cancel();
+      _imageStreamSubscription = null;
+    }
+
+    // Stop recording if active.
+    if (_isRecording.value) await stopVideoRecording();
+
+    // Stop streaming if active.
+    if (_isStreaming.value) await stopStream();
+
+    // Dispose the texture if it exists.
+    if (_textureId != null) {
+      initServiceLocator();
+
+      await sl<DisposeUseCase>()(_textureId!);
+
+      _textureId = null;
+    }
+
+    // Reset all state flags.
+    _isInitialized.value = false;
+    _isStreaming.value = false;
+    _isStreamingPaused.value = true;
+    _isRecording.value = false;
+    _isRecordingPaused.value = false;
+    _isPreviewPaused.value = false;
+
+    // Reset the camera value.
+    value = value.copyWith(
+      isInitialized: false,
+      isRecordingVideo: false,
+      isRecordingPaused: false,
+      isStreamingImages: false,
+      isPreviewPaused: false,
+      isImageStreaming: false,
+    );
+
+    // Dispose all state notifiers.
+    _isInitialized.dispose();
+    _isStreaming.dispose();
+    _isStreamingPaused.dispose();
+    _isRecording.dispose();
+    _isRecordingPaused.dispose();
+    _isPreviewPaused.dispose();
+
+    // Call superclass dispose.
+    super.dispose();
+  }
+
   /// Starts the V4L2 background capture and presentation loop.
   ///
   /// This method begins the video capture stream, rendering frames to the
-  /// GPU texture for preview. The stream continues until [_stopStream] is called.
-  Future<void> _startStream() async {
+  /// GPU texture for preview. The stream continues until [stopStream] is called.
+  Future<void> startStream() async {
     // Verify the controller is initialized before starting the stream.
     if (!_isInitialized.value) {
       throw const CameraUnknownException('Camera controller must be initialized before streaming');
@@ -671,6 +770,39 @@ class CameraController extends ValueNotifier<CameraValue> {
         );
       } else {
         // Stream is already active, return without action.
+        return;
+      }
+    }
+  }
+
+  /// Stops the background capture loop.
+  ///
+  /// This method halts the video capture stream and releases device resources
+  /// while preserving the texture allocation for future streaming sessions.
+  ///
+  /// Throws a [CameraUnknownException] if the controller is not initialized.
+  Future<void> stopStream() async {
+    // Verify the controller is initialized.
+    if (!_isInitialized.value) {
+      throw const CameraUnknownException('Camera controller must be initialized');
+    } else {
+      // Only stop the stream if it's currently active.
+      if (_isStreaming.value) {
+        // Initialize the service locator and stop streaming.
+        initServiceLocator();
+
+        await sl<StopStreamingUseCase>()(_textureId!);
+
+        // Update streaming state flags.
+        _isStreaming.value = false;
+        _isStreamingPaused.value = true;
+
+        // Update the camera value to reflect stopped state.
+        value = value.copyWith(
+          isStreamingImages: false,
+        );
+      } else {
+        // Stream is already stopped, return without action.
         return;
       }
     }
@@ -1005,125 +1137,454 @@ class CameraController extends ValueNotifier<CameraValue> {
     }
   }
 
-  /// Stops the background capture loop.
+  /// Instantly saves pre-incident video footage from RAM to an MP4 file.
   ///
-  /// This method halts the video capture stream and releases device resources
-  /// while preserving the texture allocation for future streaming sessions.
+  /// This flushes encoded frames captured during the preceding [duration]
+  /// without requiring an active recording session. Useful for security cameras,
+  /// dashcams, and sports replay applications.
   ///
-  /// Throws a [CameraUnknownException] if the controller is not initialized.
-  Future<void> _stopStream() async {
-    // Verify the controller is initialized.
-    if (!_isInitialized.value) {
-      throw const CameraUnknownException('Camera controller must be initialized');
-    } else {
-      // Only stop the stream if it's currently active.
-      if (_isStreaming.value) {
-        // Initialize the service locator and stop streaming.
-        initServiceLocator();
-
-        await sl<StopStreamingUseCase>()(_textureId!);
-
-        // Update streaming state flags.
-        _isStreaming.value = false;
-        _isStreamingPaused.value = true;
-
-        // Update the camera value to reflect stopped state.
-        value = value.copyWith(
-          isStreamingImages: false,
-        );
-      } else {
-        // Stream is already stopped, return without action.
-        return;
-      }
+  /// Parameters:
+  /// - [outputPath]: The destination file path for the saved video.
+  /// - [duration]: The duration of video to save (default: 15 seconds).
+  ///
+  /// Returns a [Future] that completes with a cross-platform [XFile] object
+  /// pointing to the saved video file.
+  ///
+  /// Throws a [CameraUnknownException] if the camera is not initialized.
+  /// Throws a [CameraException] if the save operation fails.
+  Future<XFile> savePreRollVideo({
+    required String outputPath,
+    Duration duration = const Duration(seconds: 15),
+  }) async {
+    // Verify the camera is initialized before saving pre-roll.
+    if (_textureId == null) {
+      throw const CameraUnknownException('Cannot save pre-roll: camera not initialized');
     }
+
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to save the pre-roll video footage.
+    return await sl<SavePreRollVideoUseCase>()(
+      textureId: _textureId!,
+      outputPath: outputPath,
+      duration: duration,
+    );
   }
 
-  /// Disposes the camera controller and releases all resources.
+  /// Sets a hardware V4L2 control value by control ID.
   ///
-  /// This method performs a complete cleanup of the camera controller,
-  /// stopping any active streams or recordings, disposing the texture,
-  /// and releasing all state notifiers.
+  /// This method adjusts camera parameters such as brightness, contrast,
+  /// exposure, or focus by setting the specified control to the given value.
   ///
-  /// The controller should not be used after calling this method.
-  @override
-  Future<void> dispose() async {
-    // Cancel image stream subscription if active.
-    if (value.isImageStreaming) {
-      await _imageStreamSubscription?.cancel();
-      _imageStreamSubscription = null;
+  /// Parameters:
+  /// - [controlId]: The V4L2 control identifier (e.g., V4L2_CID_BRIGHTNESS).
+  /// - [value]: The value to set for the control.
+  ///
+  /// Returns a [Future] that completes with true if the control was
+  /// successfully set, false otherwise.
+  ///
+  /// Throws a [CameraException] if the control operation fails.
+  Future<bool> setControl({
+    required int controlId,
+    required int value,
+  }) async {
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to set the control value on the camera device.
+    return await sl<SetControlUseCase>()(
+      deviceNode: description.node,
+      controlId: controlId,
+      value: value,
+    );
+  }
+
+  /// Convenience method to configure Auto or Manual exposure mode via V4L2.
+  ///
+  /// Standard V4L2_CID_EXPOSURE_AUTO ID = 0x009a0901.
+  /// In V4L2 UVC specification: 3 = Auto Mode, 1 = Manual Mode.
+  ///
+  /// Parameters:
+  /// - [auto]: true for Auto exposure mode, false for Manual exposure mode.
+  ///
+  /// Returns a [Future] that completes with true if the exposure mode was
+  /// successfully set, false otherwise.
+  Future<bool> setExposureAuto({required bool auto}) async {
+    // Use the generic setControl method with the exposure auto control ID.
+    // 3 = Auto Mode, 1 = Manual Mode in Linux UVC specification.
+    return setControl(
+      controlId: 0x009a0901, // V4L2_CID_EXPOSURE_AUTO
+      value: auto ? 3 : 1,
+    );
+  }
+
+  /// Convenience method to configure hardware Auto Focus via V4L2.
+  ///
+  /// Standard V4L2_CID_FOCUS_AUTO ID = 0x009a090c.
+  ///
+  /// Parameters:
+  /// - [auto]: true for Auto focus mode, false for Manual focus mode.
+  ///
+  /// Returns a [Future] that completes with true if the focus mode was
+  /// successfully set, false otherwise.
+  Future<bool> setFocusAuto({required bool auto}) async {
+    // Use the generic setControl method with the focus auto control ID.
+    // 1 = Auto Focus, 0 = Manual Focus.
+    return setControl(
+      controlId: 0x009a090c, // V4L2_CID_FOCUS_AUTO
+      value: auto ? 1 : 0,
+    );
+  }
+
+  /// Sets native C++ SIMD frame rotation and horizontal mirroring.
+  ///
+  /// This method applies rotation (0, 90, 180, 270 degrees) and horizontal
+  /// mirroring to the video stream using SIMD-optimized C++ code.
+  ///
+  /// Parameters:
+  /// - [rotation]: The rotation angle in degrees (0, 90, 180, 270).
+  /// - [mirror]: Whether to mirror the image horizontally.
+  ///
+  /// Throws a [CameraException] if the operation fails.
+  Future<void> setRotationAndMirror({
+    int rotation = 0,
+    bool mirror = false,
+  }) async {
+    // Return early if the texture is not available.
+    if (_textureId == null) return;
+
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to apply rotation and mirroring to the stream.
+    await sl<SetRotationAndMirrorUseCase>()(
+      textureId: _textureId!,
+      rotation: rotation,
+      mirror: mirror,
+    );
+  }
+
+  /// Configures smooth SIMD digital zoom and pan sub-rectangle cropping.
+  ///
+  /// This method applies digital zoom (1.0x to 8.0x) and panning to the
+  /// video stream using SIMD-optimized C++ code.
+  ///
+  /// Parameters:
+  /// - [zoom]: The zoom factor (1.0 = no zoom, >1.0 = zoom in).
+  /// - [panX]: Horizontal pan offset (0.0 = center, -1.0 = left, 1.0 = right).
+  /// - [panY]: Vertical pan offset (0.0 = center, -1.0 = top, 1.0 = bottom).
+  ///
+  /// Throws a [CameraException] if the operation fails.
+  Future<void> setDigitalZoom({
+    double zoom = 1.0,
+    double panX = 0.0,
+    double panY = 0.0,
+  }) async {
+    // Return early if the texture is not available.
+    if (_textureId == null) return;
+
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to apply digital zoom and panning.
+    await sl<SetDigitalZoomUseCase>()(
+      textureId: _textureId!,
+      zoom: zoom,
+      panX: panX,
+      panY: panY,
+    );
+  }
+
+  /// Configures dynamic OSD watermarking text and microsecond timestamp burn-in.
+  ///
+  /// This method overlays text and/or timestamp information on the video
+  /// stream for branding or logging purposes.
+  ///
+  /// Parameters:
+  /// - [text]: The watermark text to overlay (default: empty string).
+  /// - [enableTimestamp]: Whether to overlay the current timestamp (default: false).
+  ///
+  /// Throws a [CameraException] if the operation fails.
+  Future<void> setWatermarkConfig({
+    String text = '',
+    bool enableTimestamp = false,
+  }) async {
+    // Return early if the texture is not available.
+    if (_textureId == null) return;
+
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to configure watermark settings.
+    await sl<SetWatermarkConfigUseCase>()(
+      textureId: _textureId!,
+      text: text,
+      enableTimestamp: enableTimestamp,
+    );
+  }
+
+  /// Enables or disables professional camera assist overlays.
+  ///
+  /// This method enables or disables focus peaking outlines and zebra stripes
+  /// to assist with manual focus and exposure adjustment.
+  ///
+  /// Parameters:
+  /// - [focusPeaking]: Whether to enable focus peaking overlay (default: false).
+  /// - [zebraStripes]: Whether to enable zebra stripes overlay (default: false).
+  ///
+  /// Throws a [CameraException] if the operation fails.
+  Future<void> setCameraAssistOverlays({
+    bool focusPeaking = false,
+    bool zebraStripes = false,
+  }) async {
+    // Return early if the texture is not available.
+    if (_textureId == null) return;
+
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to configure camera assist overlays.
+    await sl<SetCameraAssistOverlaysUseCase>()(
+      textureId: _textureId!,
+      focusPeaking: focusPeaking,
+      zebraStripes: zebraStripes,
+    );
+  }
+
+  /// Enables or disables low-light night-vision CLAHE auto-contrast equalization.
+  ///
+  /// This method applies CLAHE (Contrast Limited Adaptive Histogram Equalization)
+  /// to enhance visibility in low-light conditions.
+  ///
+  /// Parameters:
+  /// - [enable]: Whether to enable night vision mode.
+  ///
+  /// Throws a [CameraException] if the operation fails.
+  Future<void> setNightVision(bool enable) async {
+    // Return early if the texture is not available.
+    if (_textureId == null) return;
+
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to enable or disable night vision mode.
+    await sl<SetNightVisionUseCase>()(
+      textureId: _textureId!,
+      enable: enable,
+    );
+  }
+
+  /// Enables or disables green screen chroma key background removal.
+  ///
+  /// This method applies green screen processing to the video stream,
+  /// removing the background color for compositing.
+  ///
+  /// Parameters:
+  /// - [enable]: Whether to enable chroma key mode.
+  ///
+  /// Throws a [CameraException] if the operation fails.
+  Future<void> setChromaKey(bool enable) async {
+    // Return early if the texture is not available.
+    if (_textureId == null) return;
+
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to enable or disable chroma key mode.
+    await sl<SetChromaKeyUseCase>()(
+      textureId: _textureId!,
+      enable: enable,
+    );
+  }
+
+  /// Enables or disables wide-angle fisheye lens curvature correction.
+  ///
+  /// This method applies lens distortion correction to remove fisheye
+  /// effects from wide-angle lenses.
+  ///
+  /// Parameters:
+  /// - [enable]: Whether to enable fisheye correction.
+  ///
+  /// Throws a [CameraException] if the operation fails.
+  Future<void> setFisheyeCorrection(bool enable) async {
+    // Return early if the texture is not available.
+    if (_textureId == null) return;
+
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to enable or disable fisheye correction.
+    await sl<SetFisheyeCorrectionUseCase>()(
+      textureId: _textureId!,
+      enable: enable,
+    );
+  }
+
+  /// Enables native C++ luminance motion detection across the active camera stream.
+  ///
+  /// This method enables motion detection with the specified sensitivity threshold.
+  /// Motion snapshots will be emitted through [onMotionSnapshot].
+  ///
+  /// Parameters:
+  /// - [threshold]: The sensitivity threshold (0-255). Defaults to 25.
+  ///
+  /// Throws a [CameraUnknownException] if the camera is not initialized.
+  /// Throws a [CameraException] if motion detection fails to start.
+  Future<void> startMotionDetection({int threshold = 25}) async {
+    // Verify the camera is initialized before starting motion detection.
+    if (_textureId == null) {
+      throw const CameraUnknownException('Cannot start motion detection: camera not initialized');
     }
 
-    // Stop recording if active.
-    if (_isRecording.value) await stopVideoRecording();
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
 
-    // Stop streaming if active.
-    if (_isStreaming.value) await _stopStream();
+    // Execute the use case to start motion detection with the specified threshold.
+    await sl<StartMotionDetectionUseCase>()(
+      textureId: _textureId!,
+      threshold: threshold,
+    );
+  }
 
-    // Dispose the texture if it exists.
-    if (_textureId != null) {
+  /// Disables motion detection on the active camera stream.
+  ///
+  /// This method stops motion detection and releases associated resources.
+  ///
+  /// Throws a [CameraException] if motion detection fails to stop.
+  Future<void> stopMotionDetection() async {
+    // Return early if the texture is not available.
+    if (_textureId == null) return;
+
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to stop motion detection.
+    await sl<StopMotionDetectionUseCase>()(textureId: _textureId!);
+  }
+
+  /// Broadcast stream for C++ motion detection snapshots.
+  ///
+  /// This stream emits [MotionSnapshot] objects whenever motion is detected
+  /// in the camera stream, providing real-time motion event notifications.
+  ///
+  /// Use this to listen for motion events and trigger actions such as
+  /// recording, alerts, or notifications.
+  static Stream<MotionSnapshot> get onMotionSnapshot {
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Return the motion snapshots stream from the repository.
+    return sl<CameraRepository>().motionSnapshots;
+  }
+
+  /// Starts virtual camera output streaming frames to a v4l2loopback node.
+  ///
+  /// This method sends the camera stream to a virtual camera device node
+  /// (e.g., /dev/video10), making it available to other applications.
+  ///
+  /// Parameters:
+  /// - [deviceNode]: The virtual camera device node (default: '/dev/video10').
+  ///
+  /// Returns a [Future] that completes with true if the virtual camera was
+  /// started successfully, false otherwise.
+  ///
+  /// Throws a [CameraUnknownException] if the camera is not initialized.
+  /// Throws a [CameraException] if the virtual camera fails to start.
+  Future<bool> startVirtualCamera({String deviceNode = '/dev/video10'}) async {
+    // Verify the camera is initialized before starting the virtual camera.
+    if (_textureId == null) {
+      throw const CameraUnknownException('Cannot start virtual camera: camera not initialized');
+    } else {
+      // Initialize the service locator for dependency injection.
       initServiceLocator();
 
-      await sl<DisposeUseCase>()(_textureId!);
-
-      _textureId = null;
+      // Execute the use case to start the virtual camera stream.
+      return await sl<StartVirtualCameraUseCase>()(
+        textureId: _textureId!,
+        deviceNode: deviceNode,
+      );
     }
-
-    // Reset all state flags.
-    _isInitialized.value = false;
-    _isStreaming.value = false;
-    _isStreamingPaused.value = true;
-    _isRecording.value = false;
-    _isRecordingPaused.value = false;
-    _isPreviewPaused.value = false;
-
-    // Reset the camera value.
-    value = value.copyWith(
-      isInitialized: false,
-      isRecordingVideo: false,
-      isRecordingPaused: false,
-      isStreamingImages: false,
-      isPreviewPaused: false,
-      isImageStreaming: false,
-    );
-
-    // Dispose all state notifiers.
-    _isInitialized.dispose();
-    _isStreaming.dispose();
-    _isStreamingPaused.dispose();
-    _isRecording.dispose();
-    _isRecordingPaused.dispose();
-    _isPreviewPaused.dispose();
-
-    // Call superclass dispose.
-    super.dispose();
   }
-}
 
-/// Package-private extension to allow [CameraPreview] to start and stop
-/// the camera stream.
-///
-/// This extension exposes internal stream control methods to the
-/// [CameraPreview] widget while keeping them private to the package.
-/// It provides controlled access to the camera controller's streaming
-/// functionality without exposing it to external consumers.
-extension CameraControllerPrivate on CameraController {
-  /// Starts the camera stream.
+  /// Stops virtual camera output streaming.
   ///
-  /// This method delegates to the private [_startStream] method to begin
-  /// the video capture and presentation loop for the camera preview.
+  /// This method stops streaming to the virtual camera device and releases
+  /// associated resources.
   ///
-  /// Returns a [Future] that completes when the stream has been started.
-  ///
-  /// Throws a [CameraException] if the stream fails to start.
-  Future<void> startStream() => _startStream();
+  /// Throws a [CameraException] if the virtual camera fails to stop.
+  Future<void> stopVirtualCamera() async {
+    // Return early if the texture is not available.
+    if (_textureId == null) return;
 
-  /// Stops the camera stream.
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to stop the virtual camera stream.
+    await sl<StopVirtualCameraUseCase>()(textureId: _textureId!);
+  }
+
+  /// Retrieves real-time stream performance metrics.
   ///
-  /// This method delegates to the private [_stopStream] method to halt
-  /// the video capture and presentation loop for the camera preview.
+  /// This method returns live performance data including frames per second (FPS),
+  /// processing latency in milliseconds, and dropped frame count.
   ///
-  /// Returns a [Future] that completes when the stream has been stopped.
+  /// Returns a [Future] that completes with a [PerformanceMetrics] object
+  /// containing the live stream metrics, or null if the texture is not available.
   ///
-  /// Throws a [CameraException] if the stream fails to stop.
-  Future<void> stopStream() => _stopStream();
+  /// Throws a [CameraException] if the metrics query fails.
+  Future<PerformanceMetrics?> getPerformanceMetrics() async {
+    // Return null if the texture is not available.
+    if (_textureId == null) return null;
+
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Execute the use case to retrieve performance metrics for the stream.
+    return await sl<GetPerformanceMetricsUseCase>()(_textureId!);
+  }
+
+  /// Static broadcast stream for system-level udev camera connection state events.
+  ///
+  /// This stream emits [DeviceConnection] events whenever a camera device is
+  /// connected or disconnected from the system, enabling real-time hotplug detection.
+  ///
+  /// Use this to listen for camera device changes and update the UI accordingly.
+  static Stream<DeviceConnection> get deviceConnections {
+    // Initialize the service locator for dependency injection.
+    initServiceLocator();
+
+    // Return the device connections stream from the repository.
+    return sl<CameraRepository>().deviceConnections;
+  }
+
+  /// Exports a zero-copy Linux V4L2 DMA-BUF file descriptor.
+  ///
+  /// This method exports a video buffer as a DMA-BUF file descriptor for
+  /// zero-copy sharing with other devices or processes using the
+  /// VIDIOC_EXPBUF ioctl.
+  ///
+  /// Parameters:
+  /// - [bufferIndex]: The index of the V4L2 buffer to export (default: 0).
+  ///
+  /// Returns a [Future] that completes with a valid DMA-BUF file descriptor
+  /// on success, -1 on failure.
+  ///
+  /// Throws a [CameraUnknownException] if the camera is not initialized.
+  /// Throws a [CameraException] if the export operation fails.
+  Future<int> exportDmaBuf({int bufferIndex = 0}) async {
+    // Verify the camera is initialized before exporting DMA-BUF.
+    if (_textureId == null) {
+      throw const CameraUnknownException('Cannot export DMA-BUF: camera not initialized');
+    } else {
+      // Initialize the service locator for dependency injection.
+      initServiceLocator();
+
+      // Execute the use case to export the DMA-BUF file descriptor.
+      return await sl<ExportDmaBufUseCase>()(
+        textureId: _textureId!,
+        bufferIndex: bufferIndex,
+      );
+    }
+  }
 }

@@ -1,6 +1,7 @@
 // linux/src/data/repositories/stream_repository_impl.cc
 
 #include <fcntl.h>
+#include <chrono>
 #include <flutter_linux/flutter_linux.h>
 #include <libyuv.h>
 #include <linux/videodev2.h>
@@ -9,8 +10,12 @@
 #include <sys/select.h>
 #include <unistd.h>
 
+#include "../../../src/data/drivers/v4l2/dma_buf_manager.h"
 #include "../../../src/data/drivers/v4l2/v4l2_driver.h"
 #include "../../../src/presentation/texture/camera_texture.h"
+#include "../encoders/software_video_encoder.h"
+#include "../encoders/v4l2_m2m_video_encoder.h"
+#include "../encoders/vaapi_video_encoder.h"
 
 #define MINIMP4_IMPLEMENTATION
 #define MINIAUDIO_IMPLEMENTATION
@@ -65,15 +70,15 @@ namespace XCamera::Data::Repositories {
 	 */
 	static bool isBigEndian() {
 		#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-				return true;
+			return true;
 		#elif defined(__BIG_ENDIAN__)
-				return true;
+			return true;
 		#else
-				static const union {
-					uint32_t i;
-					uint8_t c[4];
-				} test = {0x01020304};
-				return test.c[0] == 0x01;
+			static const union {
+				uint32_t i;
+				uint8_t c[4];
+			} test = {0x01020304};
+			return test.c[0] == 0x01;
 		#endif
 	}
 
@@ -120,15 +125,15 @@ namespace XCamera::Data::Repositories {
 				const int dimension = width * height;
 				std::vector<uint8_t> intermediate(dimension * 3 / 2);
 				if (libyuv::AYUVToNV12(
-					    raw_bytes,
-					    width * 4,
-					    intermediate.data(),
-					    width,
-					    intermediate.data() + dimension,
-					    width,
-					    width,
-					    height
-				    ) == 0
+					  raw_bytes,
+					  width * 4,
+					  intermediate.data(),
+					  width,
+					  intermediate.data() + dimension,
+					  width,
+					  width,
+					  height
+				  ) == 0
 				) {
 					return libyuv::NV12ToARGB(
 						intermediate.data(),
@@ -214,17 +219,17 @@ namespace XCamera::Data::Repositories {
 				const int dimension = width * height;
 				std::vector<uint8_t> intermediate(dimension * 3 / 2);
 				if (libyuv::MM21ToNV12(
-					    raw_bytes,
-					    width,
-					    raw_bytes + dimension,
-					    width,
-					    intermediate.data(),
-					    width,
-					    intermediate.data() + dimension,
-					    width,
-					    width,
-					    height
-				    ) == 0
+					  raw_bytes,
+					  width,
+					  raw_bytes + dimension,
+					  width,
+					  intermediate.data(),
+					  width,
+					  intermediate.data() + dimension,
+					  width,
+					  width,
+					  height
+				  ) == 0
 				) {
 					return libyuv::NV12ToARGB(
 						intermediate.data(),
@@ -483,10 +488,16 @@ namespace XCamera::Data::Repositories {
 		}
 
 		// Open the V4L2 device.
-		int fd = Drivers::V4L2::V4l2Driver::Open(deviceNode.c_str());
+		int fd = Drivers::V4L2::V4L2Driver::Open(deviceNode.c_str());
 		if (fd < 0) {
 			return false;
 		}
+
+		// Ensure default hardware controls (Auto Exposure enabled = 3) on device start
+		struct v4l2_control auto_exp_ctrl{};
+		auto_exp_ctrl.id = V4L2_CID_EXPOSURE_AUTO;
+		auto_exp_ctrl.value = 3;
+		ioctl(fd, VIDIOC_S_CTRL, &auto_exp_ctrl);
 
 		// Set video format.
 		v4l2_format fmt{};
@@ -498,7 +509,7 @@ namespace XCamera::Data::Repositories {
 
 		if (ioctl(fd, VIDIOC_S_FMT, &fmt) < 0) {
 			if (ioctl(fd, VIDIOC_G_FMT, &fmt) < 0) {
-				Drivers::V4L2::V4l2Driver::Close(fd);
+				Drivers::V4L2::V4L2Driver::Close(fd);
 				return false;
 			}
 		}
@@ -510,7 +521,7 @@ namespace XCamera::Data::Repositories {
 		req.memory = V4L2_MEMORY_MMAP;
 
 		if (ioctl(fd, VIDIOC_REQBUFS, &req) < 0) {
-			Drivers::V4L2::V4l2Driver::Close(fd);
+			Drivers::V4L2::V4L2Driver::Close(fd);
 			return false;
 		}
 
@@ -526,7 +537,7 @@ namespace XCamera::Data::Repositories {
 				for (uint32_t j = 0; j < i; ++j) {
 					munmap(buffers[j].start, buffers[j].length);
 				}
-				Drivers::V4L2::V4l2Driver::Close(fd);
+				Drivers::V4L2::V4L2Driver::Close(fd);
 				return false;
 			}
 
@@ -538,7 +549,7 @@ namespace XCamera::Data::Repositories {
 				for (uint32_t j = 0; j < i; ++j) {
 					munmap(buffers[j].start, buffers[j].length);
 				}
-				Drivers::V4L2::V4l2Driver::Close(fd);
+				Drivers::V4L2::V4L2Driver::Close(fd);
 				return false;
 			}
 		}
@@ -554,7 +565,7 @@ namespace XCamera::Data::Repositories {
 				for (auto &b: buffers) {
 					munmap(b.start, b.length);
 				}
-				Drivers::V4L2::V4l2Driver::Close(fd);
+				Drivers::V4L2::V4L2Driver::Close(fd);
 				return false;
 			}
 		}
@@ -565,7 +576,7 @@ namespace XCamera::Data::Repositories {
 			for (auto &b: buffers) {
 				munmap(b.start, b.length);
 			}
-			Drivers::V4L2::V4l2Driver::Close(fd);
+			Drivers::V4L2::V4L2Driver::Close(fd);
 			return false;
 		}
 
@@ -657,7 +668,7 @@ namespace XCamera::Data::Repositories {
 	 */
 	void StreamRepositoryImpl::StartImageStream(
 		int64_t textureId,
-		std::function<void(const uint8_t * bytes, uint32_t width, uint32_t height)> callback
+		std::function<void(const uint8_t * bytes, uint32_t width, uint32_t height, int64_t timestampUs, uintptr_t nativeBufferAddress)> callback
 	) {
 		// Lock the streams mutex for thread-safe access.
 		std::lock_guard<std::mutex> lock(streams_mutex_);
@@ -667,6 +678,7 @@ namespace XCamera::Data::Repositories {
 		if (it != active_streams_.end()) {
 			// Store the callback for use in the capture loop.
 			it->second->image_stream_callback = callback;
+			it->second->is_image_streaming_active = true;
 			g_message("[XCamera] StartImageStream: Registered image stream callback.");
 		}
 	}
@@ -692,6 +704,7 @@ namespace XCamera::Data::Repositories {
 		if (it != active_streams_.end()) {
 			// Clear the callback to stop receiving frames.
 			it->second->image_stream_callback = nullptr;
+			it->second->is_image_streaming_active = false;
 			g_message("[XCamera] StopImageStream: Unregistered image stream callback.");
 		}
 	}
@@ -937,9 +950,10 @@ namespace XCamera::Data::Repositories {
 	StreamRepositoryImpl::ActiveStream::ActiveStream()
 		: fd(-1), width(0), height(0), pixel_format(0), texture(nullptr),
 		  texture_registrar(nullptr), is_streaming(false), is_preview_paused(false),
-		  is_recording(false), is_recording_paused(false), audio_enabled(false), encoder(nullptr),
-		  mp4_mux(nullptr), mp4_file(nullptr), frame_index(0), start_time_ms(0),
-		  last_frame_time_ms(0), audio_device_initialized(false), audio_encoder(nullptr),
+		  rotation(0), mirror(false),
+		  is_recording(false), is_recording_paused(false), audio_enabled(false), video_encoder(nullptr),
+		  mp4_mux(nullptr), mp4_file(nullptr), frame_index(0), checked_sps(false), start_time_ms(0),
+		  last_frame_time_ms(0), record_thread_running(false), audio_device_initialized(false), audio_encoder(nullptr),
 		  audio_track_id(-1), image_stream_callback(nullptr) {
 		memset(&mp4_writer, 0, sizeof(mp4_writer));
 		memset(&audio_device, 0, sizeof(ma_device));
@@ -957,6 +971,15 @@ namespace XCamera::Data::Repositories {
 			capture_thread.join();
 		}
 
+		// Stop the recording thread.
+		if (record_thread_running) {
+			record_thread_running = false;
+			record_queue_cv.notify_all();
+		}
+		if (record_thread.joinable()) {
+			record_thread.join();
+		}
+
 		// Clean up recording resources.
 		{
 			std::lock_guard<std::mutex> lock(record_mutex);
@@ -971,10 +994,9 @@ namespace XCamera::Data::Repositories {
 				audio_encoder_api.Uninit(audio_encoder);
 				audio_encoder = nullptr;
 			}
-			if (encoder) {
-				encoder->Uninitialize();
-				WelsDestroySVCEncoder(encoder);
-				encoder = nullptr;
+			if (video_encoder) {
+				video_encoder->Uninitialize();
+				video_encoder.reset();
 			}
 			if (mp4_mux) {
 				mp4_h26x_write_close(&mp4_writer);
@@ -998,7 +1020,7 @@ namespace XCamera::Data::Repositories {
 				}
 			}
 
-			Drivers::V4L2::V4l2Driver::Close(fd);
+			Drivers::V4L2::V4L2Driver::Close(fd);
 		}
 	}
 
@@ -1010,6 +1032,7 @@ namespace XCamera::Data::Repositories {
 	 * if recording is active.
 	 */
 	void StreamRepositoryImpl::ActiveStream::CaptureLoop() {
+		int last_buf_index = -1;
 		while (is_streaming) {
 			// Dequeue a buffer.
 			v4l2_buffer buf{};
@@ -1037,90 +1060,174 @@ namespace XCamera::Data::Repositories {
 			size_t raw_length = buf.bytesused;
 			bool conversion_success = false;
 
-			uint8_t *out_abgr = x_camera_texture_get_back_buffer(texture, width, height);
+			int64_t frame_start_ms = getCurrentTimeMs();
 
-			int conversion_res = ConvertToABGR(raw_bytes, raw_length, pixel_format,
-			                                   width, height, out_abgr, temp_conversion_buffer);
+			bool is_swapped = (rotation == 90 || rotation == 270);
+			uint32_t dst_width = is_swapped ? height : width;
+			uint32_t dst_height = is_swapped ? width : height;
 
-			// If conversion succeeded, process the frame.
-			if (conversion_res == 0) {
-				conversion_success = true;
+			// Check if any CPU vision processors or callbacks are active.
+			bool is_processing_active = is_recording || image_stream_callback || motion_callback ||
+			    virtual_sink.IsOpen() || (rotation != 0 || mirror) ||
+			    is_night_vision_active || is_chroma_key_active || is_fisheye_correction_active ||
+			    is_focus_peaking_active || is_zebra_stripes_active ||
+			    is_osd_timestamp_active || (zoom_level != 1.0) || (compositor_layout != 0);
 
-				// Handle video recording if active.
-				if (is_recording) {
-					std::lock_guard<std::mutex> lock(record_mutex);
-					if (is_recording && !is_recording_paused && encoder) {
-						// Convert ABGR to I420 for encoding.
-						libyuv::ABGRToI420(out_abgr, width * 4, y_plane.data(),
-						                   width, u_plane.data(), width / 2, v_plane.data(),
-						                   width / 2, width, height);
+			bool dma_buf_success = false;
 
-						// Encode the frame.
-						SSourcePicture pic{};
-						pic.iPicWidth = width;
-						pic.iPicHeight = height;
-						pic.iColorFormat = videoFormatI420;
-						pic.iStride[0] = width;
-						pic.iStride[1] = width / 2;
-						pic.iStride[2] = width / 2;
-						pic.pData[0] = y_plane.data();
-						pic.pData[1] = u_plane.data();
-						pic.pData[2] = v_plane.data();
+			if (!is_processing_active && !is_preview_paused) {
+				int dma_fd = XCamera::Data::Drivers::V4L2::DmaBufManager::ExportDmaBuf(fd, buf.index);
+				if (dma_fd >= 0) {
+					x_camera_texture_set_dma_buf(texture, dma_fd, dst_width, dst_height, dst_width * 4, pixel_format);
+					close(dma_fd);
+					fl_texture_registrar_mark_texture_frame_available(texture_registrar, FL_TEXTURE(texture));
+					dma_buf_success = true;
+				}
+			}
 
-						SFrameBSInfo info{};
-						int encode_res = encoder->EncodeFrame(&pic, &info);
-						if (encode_res == 0) {
-							// Log every 60th frame.
-							if (frame_index % 60 == 0) {
-								g_message(
-									"[XCamera] EncodeFrame: index=%u, frameType=%d, layers=%d",
-									frame_index, info.eFrameType, info.iLayerNum);
+			if (!dma_buf_success) {
+				// Clear the DMA-BUF descriptor to force CPU rendering fallback
+				x_camera_texture_set_dma_buf(texture, -1, dst_width, dst_height, 0, 0);
+
+				uint8_t *out_abgr = x_camera_texture_get_back_buffer(texture, dst_width, dst_height);
+
+				if (rotation != 0 || mirror) {
+					if (rotated_abgr_buffer.size() < width * height * 4) {
+						rotated_abgr_buffer.resize(width * height * 4);
+					}
+					int conversion_res = ConvertToABGR(raw_bytes, raw_length, pixel_format,
+													   width, height, rotated_abgr_buffer.data(), temp_conversion_buffer);
+					if (conversion_res == 0) {
+						conversion_success = true;
+
+						libyuv::RotationMode mode = libyuv::kRotate0;
+						if (rotation == 90) mode = libyuv::kRotate90;
+						else if (rotation == 180) mode = libyuv::kRotate180;
+						else if (rotation == 270) mode = libyuv::kRotate270;
+
+						libyuv::ARGBRotate(rotated_abgr_buffer.data(), width * 4, out_abgr, dst_width * 4, width, height, mode);
+
+						if (mirror) {
+							if (temp_conversion_buffer.size() < dst_width * dst_height * 4) {
+								temp_conversion_buffer.resize(dst_width * dst_height * 4);
 							}
-							frame_index++;
-
-							// Calculate frame duration.
-							int64_t current_time_ms = getCurrentTimeMs();
-							int64_t delta_ms = current_time_ms - last_frame_time_ms;
-							if (delta_ms <= 0) {
-								delta_ms = 1;
-							}
-							last_frame_time_ms = current_time_ms;
-							unsigned frame_duration_90khz =
-									static_cast<unsigned>(delta_ms * 90);
-
-							// Write encoded data to MP4.
-							for (int i = 0; i < info.iLayerNum; ++i) {
-								SLayerBSInfo &layer = info.sLayerInfo[i];
-								int layer_len = 0;
-								for (int j = 0; j < layer.iNalCount; ++j) {
-									layer_len += layer.pNalLengthInByte[j];
-								}
-								if (layer_len > 0) {
-									mp4_h26x_write_nal(&mp4_writer, layer.pBsBuf, layer_len,
-									                   frame_duration_90khz);
-								}
-							}
-						} else {
-							g_warning("[XCamera] EncodeFrame failed: res=%d", encode_res);
+							::memcpy(temp_conversion_buffer.data(), out_abgr, dst_width * dst_height * 4);
+							libyuv::ARGBMirror(temp_conversion_buffer.data(), dst_width * 4, out_abgr, dst_width * 4, dst_width, dst_height);
 						}
+					}
+				} else {
+					int conversion_res = ConvertToABGR(raw_bytes, raw_length, pixel_format,
+													   width, height, out_abgr, temp_conversion_buffer);
+					if (conversion_res == 0) {
+						conversion_success = true;
+					}
+				}
+
+				if (conversion_success) {
+					// Handle video recording: Queue processed frame to background thread.
+					if (is_recording) {
+						std::lock_guard<std::mutex> lock(record_mutex);
+						if (is_recording && !is_recording_paused && record_thread_running) {
+							// Deep-copy the processed frame for the background encoder.
+							std::vector<uint8_t> frame_copy(out_abgr, out_abgr + (dst_width * dst_height * 4));
+							{
+								std::lock_guard<std::mutex> q_lock(record_queue_mutex);
+								if (record_queue.size() < 30) {
+									record_queue.push(std::move(frame_copy));
+								} else {
+									dropped_frames_count++;
+								}
+							}
+							record_queue_cv.notify_one();
+						}
+					}
+
+					// Phase 5.3: SIMD Multi-Camera Compositor
+					multi_cam_compositor.ProcessFrame(out_abgr, dst_width, dst_height);
+
+					// Phase 5.2: Night-Vision CLAHE Auto-Contrast Equalization
+					clahe_enhancer.ProcessFrame(out_abgr, dst_width, dst_height);
+
+					// Phase 5.2: Pure C++ Chroma Key Green Screen Removal
+					chroma_key_engine.ProcessFrame(out_abgr, dst_width, dst_height);
+
+					// Phase 5.2: Lens Fisheye Undistortion Engine
+					fisheye_corrector.ProcessFrame(out_abgr, dst_width, dst_height);
+
+					// Phase 5.1: Digital Zoom & Pan Crop ROI
+					zoom_engine.ProcessFrame(out_abgr, dst_width, dst_height);
+
+					// Phase 5.1: Focus Peaking & Zebra Stripes Overlays
+					assist_overlays.ProcessFrame(out_abgr, dst_width, dst_height);
+
+					// Phase 5.1: OSD Watermark & Microsecond Timestamp Burn-In
+					osd_compositor.ProcessFrame(out_abgr, dst_width, dst_height);
+
+					// Update the texture if preview is not paused.
+					if (!is_preview_paused) {
+						x_camera_texture_swap_buffers(texture);
+						fl_texture_registrar_mark_texture_frame_available(texture_registrar,
+																		  FL_TEXTURE(texture));
+					}
+
+					// If image stream callback is registered, invoke it with the frame.
+					if (image_stream_callback) {
+						int64_t timestamp_us = static_cast<int64_t>(buf.timestamp.tv_sec) * 1000000 + buf.timestamp.tv_usec;
+						if (timestamp_us == 0) {
+							timestamp_us = std::chrono::duration_cast<std::chrono::microseconds>(
+								std::chrono::steady_clock::now().time_since_epoch()).count();
+						}
+						image_stream_callback(out_abgr, dst_width, dst_height, timestamp_us, reinterpret_cast<uintptr_t>(out_abgr));
+					}
+
+					// Phase 4: Motion Detection Processing
+					if (motion_callback) {
+						double score = motion_detector.ProcessFrame(out_abgr, dst_width, dst_height);
+						motion_callback(score);
+					}
+
+					// Phase 4: Virtual Camera Output Sink
+					if (virtual_sink.IsOpen()) {
+						virtual_sink.WriteFrame(out_abgr, dst_width, dst_height);
 					}
 				}
 			}
 
-			// Update the texture if conversion succeeded and preview is not paused.
-			if (conversion_success && !is_preview_paused) {
-				x_camera_texture_swap_buffers(texture);
-				fl_texture_registrar_mark_texture_frame_available(texture_registrar,
-				                                                  FL_TEXTURE(texture));
+			// Update metrics
+			int64_t frame_end_ms = getCurrentTimeMs();
+			current_latency_ms.store(static_cast<double>(frame_end_ms - frame_start_ms));
+
+			fps_frame_count++;
+			if (last_fps_calc_time_ms == 0) {
+				last_fps_calc_time_ms = frame_end_ms;
+			} else if (frame_end_ms - last_fps_calc_time_ms >= 1000) {
+				double elapsed = static_cast<double>(frame_end_ms - last_fps_calc_time_ms) / 1000.0;
+				current_fps.store(static_cast<double>(fps_frame_count) / elapsed);
+				fps_frame_count = 0;
+				last_fps_calc_time_ms = frame_end_ms;
 			}
 
-			// If image stream callback is registered, invoke it with the frame.
-			if (conversion_success && image_stream_callback) {
-				image_stream_callback(out_abgr, width, height);
+			// Queue the buffer back or hold it if using zero-copy DMA-BUF.
+			if (dma_buf_success) {
+				if (last_buf_index >= 0) {
+					v4l2_buffer qbuf{};
+					qbuf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+					qbuf.memory = V4L2_MEMORY_MMAP;
+					qbuf.index = last_buf_index;
+					ioctl(fd, VIDIOC_QBUF, &qbuf);
+				}
+				last_buf_index = buf.index;
+			} else {
+				ioctl(fd, VIDIOC_QBUF, &buf);
+				if (last_buf_index >= 0) {
+					v4l2_buffer qbuf{};
+					qbuf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+					qbuf.memory = V4L2_MEMORY_MMAP;
+					qbuf.index = last_buf_index;
+					ioctl(fd, VIDIOC_QBUF, &qbuf);
+					last_buf_index = -1;
+				}
 			}
-
-			// Queue the buffer back.
-			ioctl(fd, VIDIOC_QBUF, &buf);
 		}
 	}
 
@@ -1157,28 +1264,40 @@ namespace XCamera::Data::Repositories {
 			return false;
 		}
 
-		// Initialize OpenH264 Encoder.
-		ISVCEncoder *enc = nullptr;
-		if (WelsCreateSVCEncoder(&enc) != 0 || enc == nullptr) {
-			g_warning("[XCamera] StartRecording: Failed to create SVC encoder");
-			fclose(f);
-			return false;
-		}
+		// Initialize dynamic Video Encoder based on system capabilities, falling back to software if hardware fails.
+		XCamera::Data::Encoders::HardwareCodecType preferred = XCamera::Data::Encoders::HwVideoEncoder::DetectBestAvailableEncoder();
+		std::unique_ptr<XCamera::Data::Encoders::HwVideoEncoder> enc;
+		uint32_t target_bitrate = stream->width * stream->height * 4;
 
-		SEncParamBase param;
-		memset(&param, 0, sizeof(SEncParamBase));
-		param.iUsageType = CAMERA_VIDEO_REAL_TIME;
-		param.iRCMode = RC_BITRATE_MODE;
-		param.iPicWidth = stream->width;
-		param.iPicHeight = stream->height;
-		param.iTargetBitrate = stream->width * stream->height * 4;
-		param.fMaxFrameRate = 30.0f;
-
-		if (enc->Initialize(&param) != 0) {
-			g_warning("[XCamera] StartRecording: Failed to initialize SVC encoder");
-			WelsDestroySVCEncoder(enc);
-			fclose(f);
-			return false;
+		if (preferred == XCamera::Data::Encoders::HardwareCodecType::VaApi) {
+			enc = std::make_unique<XCamera::Data::Encoders::VaApiVideoEncoder>();
+			if (!enc->Initialize(stream->width, stream->height, target_bitrate, 30)) {
+				g_warning("[XCamera] StartRecording: VA-API failed to initialize. Falling back to Software encoder.");
+				enc = std::make_unique<XCamera::Data::Encoders::SoftwareVideoEncoder>();
+				if (!enc->Initialize(stream->width, stream->height, target_bitrate, 30)) {
+					g_warning("[XCamera] StartRecording: Software fallback encoder also failed to initialize");
+					fclose(f);
+					return false;
+				}
+			}
+		} else if (preferred == XCamera::Data::Encoders::HardwareCodecType::V4L2M2M) {
+			enc = std::make_unique<XCamera::Data::Encoders::V4L2M2MVideoEncoder>();
+			if (!enc->Initialize(stream->width, stream->height, target_bitrate, 30)) {
+				g_warning("[XCamera] StartRecording: V4L2 M2M failed to initialize. Falling back to Software encoder.");
+				enc = std::make_unique<XCamera::Data::Encoders::SoftwareVideoEncoder>();
+				if (!enc->Initialize(stream->width, stream->height, target_bitrate, 30)) {
+					g_warning("[XCamera] StartRecording: Software fallback encoder also failed to initialize");
+					fclose(f);
+					return false;
+				}
+			}
+		} else {
+			enc = std::make_unique<XCamera::Data::Encoders::SoftwareVideoEncoder>();
+			if (!enc->Initialize(stream->width, stream->height, target_bitrate, 30)) {
+				g_warning("[XCamera] StartRecording: Software encoder failed to initialize");
+				fclose(f);
+				return false;
+			}
 		}
 
 		// Initialize minimp4 Muxer.
@@ -1186,7 +1305,6 @@ namespace XCamera::Data::Repositories {
 		if (!mux) {
 			g_warning("[XCamera] StartRecording: Failed to open minimp4 muxer");
 			enc->Uninitialize();
-			WelsDestroySVCEncoder(enc);
 			fclose(f);
 			return false;
 		}
@@ -1197,7 +1315,6 @@ namespace XCamera::Data::Repositories {
 			g_warning("[XCamera] StartRecording: Failed to initialize h264 track");
 			MP4E_close(mux);
 			enc->Uninitialize();
-			WelsDestroySVCEncoder(enc);
 			fclose(f);
 			return false;
 		}
@@ -1222,14 +1339,13 @@ namespace XCamera::Data::Repositories {
 
 			if (stream->audio_encoder_api.Init(&stream->audio_encoder, VO_AUDIO_CodingAAC, &user_data) != VO_ERR_NONE) {
 				g_warning("[XCamera] StartRecording: Failed to initialize AAC audio encoder");
-				mp4_h26x_write_close(&stream->mp4_writer);
 				MP4E_close(mux);
 				enc->Uninitialize();
-				WelsDestroySVCEncoder(enc);
 				fclose(f);
 				return false;
 			}
 
+			// Set audio params
 			AACENC_PARAM audio_params;
 			memset(&audio_params, 0, sizeof(audio_params));
 			audio_params.sampleRate = 44100;
@@ -1241,22 +1357,19 @@ namespace XCamera::Data::Repositories {
 				g_warning("[XCamera] StartRecording: Failed to set audio encoder parameters");
 				stream->audio_encoder_api.Uninit(stream->audio_encoder);
 				stream->audio_encoder = nullptr;
-				mp4_h26x_write_close(&stream->mp4_writer);
 				MP4E_close(mux);
 				enc->Uninitialize();
-				WelsDestroySVCEncoder(enc);
 				fclose(f);
 				return false;
 			}
 
-			// Add Audio Track to minimp4 Muxer.
+			// Add audio track to MP4
 			MP4E_track_t audio_track;
 			memset(&audio_track, 0, sizeof(audio_track));
 			audio_track.track_media_kind = e_audio;
 			audio_track.object_type_indication = MP4_OBJECT_TYPE_AUDIO_ISO_IEC_14496_3;
 			audio_track.time_scale = 44100;
 			audio_track.u.a.channelcount = 1;
-
 			stream->audio_track_id = MP4E_add_track(mux, &audio_track);
 			if (stream->audio_track_id < 0) {
 				g_warning("[XCamera] StartRecording: Failed to add audio track to muxer");
@@ -1265,7 +1378,6 @@ namespace XCamera::Data::Repositories {
 				mp4_h26x_write_close(&stream->mp4_writer);
 				MP4E_close(mux);
 				enc->Uninitialize();
-				WelsDestroySVCEncoder(enc);
 				fclose(f);
 				return false;
 			}
@@ -1292,7 +1404,6 @@ namespace XCamera::Data::Repositories {
 				mp4_h26x_write_close(&stream->mp4_writer);
 				MP4E_close(mux);
 				enc->Uninitialize();
-				WelsDestroySVCEncoder(enc);
 				fclose(f);
 				return false;
 			}
@@ -1307,7 +1418,6 @@ namespace XCamera::Data::Repositories {
 				mp4_h26x_write_close(&stream->mp4_writer);
 				MP4E_close(mux);
 				enc->Uninitialize();
-				WelsDestroySVCEncoder(enc);
 				fclose(f);
 				return false;
 			}
@@ -1323,10 +1433,18 @@ namespace XCamera::Data::Repositories {
 		stream->record_file_path = actualPath;
 		stream->mp4_file = f;
 		stream->mp4_mux = mux;
-		stream->encoder = enc;
+		stream->video_encoder = std::move(enc);
 		stream->frame_index = 0;
+		stream->checked_sps = false;
 		stream->start_time_ms = getCurrentTimeMs();
 		stream->last_frame_time_ms = stream->start_time_ms;
+
+		// Start background recording thread.
+		stream->record_thread_running = true;
+		while (!stream->record_queue.empty()) {
+			stream->record_queue.pop();
+		}
+		stream->record_thread = std::thread(&StreamRepositoryImpl::ActiveStream::RecordLoop, stream);
 
 		// Resize YUV buffers.
 		stream->y_plane.resize(stream->width * stream->height);
@@ -1404,6 +1522,16 @@ namespace XCamera::Data::Repositories {
 		}
 
 		ActiveStream *stream = it->second.get();
+
+		// Stop the recording thread first (without holding record_mutex to avoid deadlock).
+		if (stream->record_thread_running) {
+			stream->record_thread_running = false;
+			stream->record_queue_cv.notify_all();
+		}
+		if (stream->record_thread.joinable()) {
+			stream->record_thread.join();
+		}
+
 		std::lock_guard<std::mutex> record_lock(stream->record_mutex);
 
 		if (!stream->is_recording) {
@@ -1427,10 +1555,9 @@ namespace XCamera::Data::Repositories {
 		}
 
 		// Clean up encoder.
-		if (stream->encoder) {
-			stream->encoder->Uninitialize();
-			WelsDestroySVCEncoder(stream->encoder);
-			stream->encoder = nullptr;
+		if (stream->video_encoder) {
+			stream->video_encoder->Uninitialize();
+			stream->video_encoder.reset();
 		}
 
 		// Clean up MP4 muxer.
@@ -1446,20 +1573,401 @@ namespace XCamera::Data::Repositories {
 			stream->mp4_file = nullptr;
 		}
 
-		g_message(
-			"[XCamera] StopRecording: Recording stopped successfully. Output: %s",
-			filePath.c_str());
-
+		g_message("[XCamera] StopRecording: Video saved to '%s'", filePath.c_str());
 		return filePath;
 	}
 
+  /**
+   * @brief Configures frame rotation and horizontal mirroring.
+   *
+   * @param textureId The target texture ID.
+   * @param rotation Rotation in degrees (0, 90, 180, or 270).
+   * @param mirror True to enable horizontal mirroring, false to disable.
+   */
+  void StreamRepositoryImpl::SetRotationAndMirror(int64_t textureId, int rotation, bool mirror) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      it->second->rotation = rotation;
+      it->second->mirror = mirror;
+    }
+  }
+
+  /**
+   * @brief Stops the active video streaming session.
+   *
+   * @param textureId The target texture ID to stop streaming.
+   */
+  void StreamRepositoryImpl::StopStreaming(int64_t textureId) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    active_streams_.erase(textureId);
+  }
+
+  /**
+   * @brief Retrieves performance statistics for the active stream.
+   *
+   * @param textureId The target texture ID.
+   * @param outFps Output pointer to copy current FPS value.
+   * @param outLatencyMs Output pointer to copy frame processing latency in ms.
+   * @param outDropped Output pointer to copy total dropped frames count.
+   * @return True if metrics were successfully read, false otherwise.
+   */
+  bool StreamRepositoryImpl::GetPerformanceMetrics(int64_t textureId, double* outFps, double* outLatencyMs, uint32_t* outDropped) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      if (outFps) *outFps = it->second->current_fps.load();
+      if (outLatencyMs) *outLatencyMs = it->second->current_latency_ms.load();
+      if (outDropped) *outDropped = it->second->dropped_frames_count.load();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * @brief Saves circular pre-roll video buffer to a specified output file path.
+   *
+   * @param textureId The target texture ID.
+   * @param outputPath Output path to save the pre-roll MP4 file.
+   * @param durationSeconds Duration of video to save in seconds.
+   * @return Path to the saved video file or empty string on failure.
+   */
+  std::string StreamRepositoryImpl::SavePreRollVideo(int64_t textureId, const std::string& outputPath, uint32_t durationSeconds) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it == active_streams_.end()) {
+      return "";
+    }
+
+    auto frames = it->second->pre_roll_buffer.GetPreRollFrames(durationSeconds);
+    if (frames.empty()) {
+      return "";
+    }
+
+    FILE* f = fopen(outputPath.c_str(), "wb");
+    if (!f) return "";
+
+    MP4E_mux_t* mux = MP4E_open(0, 0, f, [](int64_t offset, const void* buffer, size_t size, void* token) -> int {
+      FILE* f_ptr = static_cast<FILE*>(token);
+      fseek(f_ptr, static_cast<long>(offset), SEEK_SET);
+      return fwrite(buffer, 1, size, f_ptr) == size ? 0 : -1;
+    });
+
+    if (!mux) {
+      fclose(f);
+      return "";
+    }
+
+    mp4_h26x_writer_t writer;
+    mp4_h26x_write_init(&writer, mux, it->second->width, it->second->height, 0);
+
+    int64_t prev_ts = frames.front().timestamp_ms;
+    for (const auto& frame : frames) {
+      int64_t delta = frame.timestamp_ms - prev_ts;
+      if (delta <= 0) delta = 33;
+      prev_ts = frame.timestamp_ms;
+
+      unsigned duration_90khz = static_cast<unsigned>(delta * 90);
+      mp4_h26x_write_nal(&writer, frame.nalu_data.data(), frame.nalu_data.size(), duration_90khz);
+    }
+
+    MP4E_close(mux);
+    fclose(f);
+
+    g_message("[XCamera] SavePreRollVideo: Saved %zu pre-roll frames to '%s'", frames.size(), outputPath.c_str());
+    return outputPath;
+  }
+
+  /**
+   * @brief Starts real-time pixel differencing motion detection.
+   *
+   * @param textureId The target texture ID.
+   * @param threshold Sensitivity threshold between 1 and 255.
+   * @param callback Callback function invoked with the calculated motion score.
+   */
+  void StreamRepositoryImpl::StartMotionDetection(int64_t textureId, uint8_t threshold, std::function<void(double motionScore)> callback) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      it->second->motion_detector.SetThreshold(threshold);
+      it->second->motion_callback = callback;
+      it->second->is_motion_detection_active = true;
+    }
+  }
+
+  /**
+   * @brief Stops motion detection for the active stream.
+   *
+   * @param textureId The target texture ID.
+   */
+  void StreamRepositoryImpl::StopMotionDetection(int64_t textureId) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      it->second->motion_callback = nullptr;
+      it->second->motion_detector.Reset();
+      it->second->is_motion_detection_active = false;
+    }
+  }
+
+  /**
+   * @brief Initializes and starts streaming frame data to a V4L2 loopback virtual camera sink.
+   *
+   * @param textureId The target texture ID.
+   * @param deviceNode The file path of the V4L2 loopback sink node (e.g. "/dev/video2").
+   * @return True if virtual camera started successfully, false otherwise.
+   */
+  bool StreamRepositoryImpl::StartVirtualCamera(int64_t textureId, const std::string& deviceNode) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      return it->second->virtual_sink.Open(deviceNode, it->second->width, it->second->height);
+    }
+    return false;
+  }
+
+  /**
+   * @brief Stops virtual camera sink streaming.
+   *
+   * @param textureId The target texture ID.
+   */
+  void StreamRepositoryImpl::StopVirtualCamera(int64_t textureId) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      it->second->virtual_sink.Close();
+    }
+  }
+
+  /**
+   * @brief Sets watermark configuration parameters.
+   *
+   * @param textureId The target texture ID.
+   * @param text Text to display as a watermark overlay.
+   * @param enableTimestamp True to burn timestamp, false to disable.
+   */
+  void StreamRepositoryImpl::SetWatermarkConfig(int64_t textureId, const std::string& text, bool enableTimestamp) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      it->second->osd_compositor.SetWatermarkText(text);
+      it->second->osd_compositor.SetEnableTimestamp(enableTimestamp);
+      it->second->is_osd_timestamp_active = enableTimestamp;
+    }
+  }
+
+  /**
+   * @brief Configures digital zoom level and pan offsets.
+   *
+   * @param textureId The target texture ID.
+   * @param zoom Zoom multiplier level (1.0x to 8.0x).
+   * @param panX Horizontal pan offset from -1.0 to 1.0.
+   * @param panY Vertical pan offset from -1.0 to 1.0.
+   */
+  void StreamRepositoryImpl::SetDigitalZoom(int64_t textureId, double zoom, double panX, double panY) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      it->second->zoom_engine.SetZoomLevel(zoom);
+      it->second->zoom_engine.SetPanOffset(panX, panY);
+      it->second->zoom_level = zoom;
+    }
+  }
+
+  /**
+   * @brief Configures real-time camera assist overlays (Focus Peaking / Zebra Stripes).
+   *
+   * @param textureId The target texture ID.
+   * @param focusPeaking True to draw focus peaking cyan outlines.
+   * @param zebraStripes True to overlay moving diagonal stripes on overexposed pixels.
+   */
+  void StreamRepositoryImpl::SetCameraAssistOverlays(int64_t textureId, bool focusPeaking, bool zebraStripes) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      it->second->assist_overlays.SetEnableFocusPeaking(focusPeaking);
+      it->second->assist_overlays.SetEnableZebraStripes(zebraStripes);
+      it->second->is_focus_peaking_active = focusPeaking;
+      it->second->is_zebra_stripes_active = zebraStripes;
+    }
+  }
+
+  /**
+   * @brief Configures night-vision contrast enhancement filter.
+   *
+   * @param textureId The target texture ID.
+   * @param enable True to activate ClaheEnhancer night vision, false to deactivate.
+   */
+  void StreamRepositoryImpl::SetNightVision(int64_t textureId, bool enable) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      it->second->clahe_enhancer.SetEnableNightVision(enable);
+      it->second->is_night_vision_active = enable;
+    }
+  }
+
+  /**
+   * @brief Configures chroma key green screen background removal filter.
+   *
+   * @param textureId The target texture ID.
+   * @param enable True to replace green pixels with transparency, false to disable.
+   */
+  void StreamRepositoryImpl::SetChromaKey(int64_t textureId, bool enable) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      it->second->chroma_key_engine.SetEnableChromaKey(enable);
+      it->second->is_chroma_key_active = enable;
+    }
+  }
+
+  /**
+   * @brief Configures radial barrel distortion correction.
+   *
+   * @param textureId The target texture ID.
+   * @param enable True to undistort wide angle lens barrel curved lines, false to disable.
+   */
+  void StreamRepositoryImpl::SetFisheyeCorrection(int64_t textureId, bool enable) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      it->second->fisheye_corrector.SetEnableFisheyeCorrection(enable);
+      it->second->is_fisheye_correction_active = enable;
+    }
+  }
+
+
+
+  /**
+   * @brief Exports V4L2 buffer file descriptor (DMA-BUF) for external zero-copy sharing.
+   *
+   * @param textureId The target texture ID.
+   * @param bufferIndex V4L2 queue index of the buffer to export.
+   * @return Exported file descriptor >= 0, or -1 on failure.
+   */
+  int StreamRepositoryImpl::ExportDmaBuf(int64_t textureId, uint32_t bufferIndex) {
+    std::lock_guard<std::mutex> lock(streams_mutex_);
+    auto it = active_streams_.find(textureId);
+    if (it != active_streams_.end()) {
+      return XCamera::Data::Drivers::V4L2::DmaBufManager::ExportDmaBuf(it->second->fd, bufferIndex);
+    }
+    return -1;
+  }
+
 	/**
-	 * @brief Stops the active video streaming session.
+	 * @brief Background thread video recording loop.
 	 *
-	 * @param textureId The target texture ID to stop streaming.
+	 * Continuously dequeues captured video frames, encodes them to H.264
+	 * using the active hardware or software encoder, and writes them to the MP4 file.
 	 */
-	void StreamRepositoryImpl::StopStreaming(int64_t textureId) {
-		std::lock_guard<std::mutex> lock(streams_mutex_);
-		active_streams_.erase(textureId);
+	void StreamRepositoryImpl::ActiveStream::RecordLoop() {
+		g_message("[XCamera] RecordLoop: Background recording thread started.");
+
+		while (record_thread_running) {
+			std::vector<uint8_t> frame;
+
+			// Dequeue a frame from the queue with cv wait
+			{
+				std::unique_lock<std::mutex> lock(record_queue_mutex);
+				record_queue_cv.wait(lock, [this]() {
+					return !record_thread_running || !record_queue.empty();
+				});
+
+				if (!record_thread_running && record_queue.empty()) {
+					break;
+				}
+
+				if (!record_queue.empty()) {
+					frame = std::move(record_queue.front());
+					record_queue.pop();
+				}
+			}
+
+			if (frame.empty()) {
+				continue;
+			}
+
+			// Encode the frame using the hardware/software encoder
+			std::vector<uint8_t> nalu_data;
+			bool is_keyframe = false;
+
+			bool encode_success = false;
+			if (video_encoder) {
+				encode_success = video_encoder->EncodeFrame(frame.data(), nalu_data, is_keyframe);
+			}
+
+			// Verify if the hardware encoder output actually contains the necessary H.264 SPS (type 7) headers.
+			// If not, force software fallback so we can write a valid video stream.
+			if (!checked_sps && encode_success && !nalu_data.empty() && 
+			    dynamic_cast<XCamera::Data::Encoders::SoftwareVideoEncoder*>(video_encoder.get()) == nullptr) {
+				bool has_sps = false;
+				for (size_t i = 0; i + 4 < nalu_data.size(); ++i) {
+					if (nalu_data[i] == 0 && nalu_data[i+1] == 0 && nalu_data[i+2] == 0 && nalu_data[i+3] == 1) {
+						int nal_type = nalu_data[i+4] & 0x1F;
+						if (nal_type == 7) {
+							has_sps = true;
+							break;
+						}
+					} else if (nalu_data[i] == 0 && nalu_data[i+1] == 0 && nalu_data[i+2] == 1) {
+						int nal_type = nalu_data[i+3] & 0x1F;
+						if (nal_type == 7) {
+							has_sps = true;
+							break;
+						}
+					}
+				}
+				checked_sps = true;
+				if (!has_sps) {
+					g_warning("[XCamera] RecordLoop: Hardware encoder did not produce H.264 SPS header. Falling back to Software encoder.");
+					encode_success = false;
+				}
+			}
+
+			// If the encoder failed or produced an empty bitstream, dynamically fall back to the Software encoder.
+			if ((!encode_success || nalu_data.empty()) && video_encoder &&
+			    dynamic_cast<XCamera::Data::Encoders::SoftwareVideoEncoder*>(video_encoder.get()) == nullptr) {
+				g_warning("[XCamera] RecordLoop: Encoder failed to produce frames. Falling back to Software encoder.");
+				video_encoder->Uninitialize();
+
+				auto sw_enc = std::make_unique<XCamera::Data::Encoders::SoftwareVideoEncoder>();
+				uint32_t target_bitrate = width * height * 4;
+				if (sw_enc->Initialize(width, height, target_bitrate, 30)) {
+					video_encoder = std::move(sw_enc);
+					encode_success = video_encoder->EncodeFrame(frame.data(), nalu_data, is_keyframe);
+				} else {
+					g_warning("[XCamera] RecordLoop: Software fallback encoder also failed to initialize.");
+				}
+			}
+
+			if (encode_success && !nalu_data.empty()) {
+					int64_t current_time_ms = getCurrentTimeMs();
+					
+					// Push to pre-roll ring buffer
+					pre_roll_buffer.PushFrame(current_time_ms, is_keyframe, nalu_data.data(), nalu_data.size());
+
+					// Write to MP4 file via minimp4 muxer
+					std::lock_guard<std::mutex> lock(record_mutex);
+					if (is_recording && !is_recording_paused && mp4_mux) {
+						// Calculate frame duration
+						int64_t delta_ms = current_time_ms - last_frame_time_ms;
+						if (delta_ms <= 0) {
+							delta_ms = 1;
+						}
+						last_frame_time_ms = current_time_ms;
+						unsigned frame_duration_90khz = static_cast<unsigned>(delta_ms * 90);
+
+						mp4_h26x_write_nal(&mp4_writer, nalu_data.data(), nalu_data.size(), frame_duration_90khz);
+						
+						if (frame_index % 60 == 0) {
+							g_message("[XCamera] Background EncodeFrame: index=%u, isKeyFrame=%d, bytes=%zu",
+							          frame_index, is_keyframe, nalu_data.size());
+						}
+						frame_index++;
+					}
+				}
+			}
+
+		g_message("[XCamera] RecordLoop: Background recording thread stopped.");
 	}
 } // namespace XCamera::Data::Repositories

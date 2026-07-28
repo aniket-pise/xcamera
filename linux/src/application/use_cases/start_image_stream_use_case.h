@@ -52,7 +52,13 @@ namespace XCamera::Application::UseCases {
        */
       void Execute(
         int64_t textureId,
-        std::function<void(const uint8_t* bytes, uint32_t width, uint32_t height)> callback
+        std::function<void(
+          const uint8_t* bytes,
+          uint32_t width,
+          uint32_t height,
+          int64_t timestampUs,
+          uintptr_t nativeBufferAddress
+        )> callback
       ) {
         repository_->StartImageStream(textureId, callback);
       }

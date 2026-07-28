@@ -236,5 +236,243 @@ void main() {
       await dataSource.resumePreview(42);
       expect(invoked, true);
     });
+
+    test('savePreRollVideo invokes savePreRollVideo method with correct args', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'savePreRollVideo');
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['outputPath'], '/tmp/video.mp4');
+        expect(methodCall.arguments['durationSeconds'], 10);
+        return '/tmp/video.mp4';
+      });
+
+      final result = await dataSource.savePreRollVideo(
+        textureId: 42,
+        outputPath: '/tmp/video.mp4',
+        durationSeconds: 10,
+      );
+      expect(result, '/tmp/video.mp4');
+    });
+
+    test('setControl invokes setControl method with correct args', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'setControl');
+        expect(methodCall.arguments['node'], '/dev/video0');
+        expect(methodCall.arguments['id'], 123);
+        expect(methodCall.arguments['value'], 456);
+        return true;
+      });
+
+      final result = await dataSource.setControl(
+        node: '/dev/video0',
+        controlId: 123,
+        value: 456,
+      );
+      expect(result, true);
+    });
+
+    test('setRotationAndMirror invokes setRotationAndMirror method with correct args', () async {
+      bool invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'setRotationAndMirror');
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['rotation'], 90);
+        expect(methodCall.arguments['mirror'], true);
+        invoked = true;
+        return null;
+      });
+
+      await dataSource.setRotationAndMirror(
+        textureId: 42,
+        rotation: 90,
+        mirror: true,
+      );
+      expect(invoked, true);
+    });
+
+    test('setDigitalZoom invokes setDigitalZoom method with correct args', () async {
+      bool invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'setDigitalZoom');
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['zoom'], 2.0);
+        expect(methodCall.arguments['panX'], 0.5);
+        expect(methodCall.arguments['panY'], -0.5);
+        invoked = true;
+        return null;
+      });
+
+      await dataSource.setDigitalZoom(
+        textureId: 42,
+        zoom: 2.0,
+        panX: 0.5,
+        panY: -0.5,
+      );
+      expect(invoked, true);
+    });
+
+    test('setWatermarkConfig invokes setWatermarkConfig method with correct args', () async {
+      bool invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'setWatermarkConfig');
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['text'], 'test');
+        expect(methodCall.arguments['enableTimestamp'], true);
+        invoked = true;
+        return null;
+      });
+
+      await dataSource.setWatermarkConfig(
+        textureId: 42,
+        text: 'test',
+        enableTimestamp: true,
+      );
+      expect(invoked, true);
+    });
+
+    test('setCameraAssistOverlays invokes setCameraAssistOverlays method with correct args', () async {
+      bool invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'setCameraAssistOverlays');
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['focusPeaking'], true);
+        expect(methodCall.arguments['zebraStripes'], false);
+        invoked = true;
+        return null;
+      });
+
+      await dataSource.setCameraAssistOverlays(
+        textureId: 42,
+        focusPeaking: true,
+        zebraStripes: false,
+      );
+      expect(invoked, true);
+    });
+
+    test('setNightVision invokes setNightVision method with correct args', () async {
+      bool invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'setNightVision');
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['enable'], true);
+        invoked = true;
+        return null;
+      });
+
+      await dataSource.setNightVision(textureId: 42, enable: true);
+      expect(invoked, true);
+    });
+
+    test('setChromaKey invokes setChromaKey method with correct args', () async {
+      bool invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'setChromaKey');
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['enable'], true);
+        invoked = true;
+        return null;
+      });
+
+      await dataSource.setChromaKey(textureId: 42, enable: true);
+      expect(invoked, true);
+    });
+
+    test('setFisheyeCorrection invokes setFisheyeCorrection method with correct args', () async {
+      bool invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'setFisheyeCorrection');
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['enable'], true);
+        invoked = true;
+        return null;
+      });
+
+      await dataSource.setFisheyeCorrection(textureId: 42, enable: true);
+      expect(invoked, true);
+    });
+
+    test('startMotionDetection invokes startMotionDetection method with correct args', () async {
+      bool invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'startMotionDetection');
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['threshold'], 30);
+        invoked = true;
+        return null;
+      });
+
+      await dataSource.startMotionDetection(textureId: 42, threshold: 30);
+      expect(invoked, true);
+    });
+
+    test('stopMotionDetection invokes stopMotionDetection method with correct args', () async {
+      bool invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'stopMotionDetection');
+        expect(methodCall.arguments['textureId'], 42);
+        invoked = true;
+        return null;
+      });
+
+      await dataSource.stopMotionDetection(textureId: 42);
+      expect(invoked, true);
+    });
+
+    test('startVirtualCamera invokes startVirtualCamera method with correct args', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'startVirtualCamera');
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['deviceNode'], '/dev/video10');
+        return true;
+      });
+
+      final result = await dataSource.startVirtualCamera(textureId: 42, deviceNode: '/dev/video10');
+      expect(result, true);
+    });
+
+    test('stopVirtualCamera invokes stopVirtualCamera method with correct args', () async {
+      bool invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'stopVirtualCamera');
+        expect(methodCall.arguments['textureId'], 42);
+        invoked = true;
+        return null;
+      });
+
+      await dataSource.stopVirtualCamera(textureId: 42);
+      expect(invoked, true);
+    });
+
+    test('getPerformanceMetrics invokes getPerformanceMetrics method with correct args', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'getPerformanceMetrics');
+        expect(methodCall.arguments['textureId'], 42);
+        return {
+          'textureId': 42,
+          'fps': 30.0,
+          'latencyMs': 5.0,
+          'bitrateKbps': 2000,
+          'droppedFrames': 0,
+          'frameWidth': 1280,
+          'frameHeight': 720,
+        };
+      });
+
+      final result = await dataSource.getPerformanceMetrics(42);
+      expect(result['textureId'], 42);
+      expect(result['fps'], 30.0);
+    });
+
+    test('exportDmaBuf invokes exportDmaBuf method with correct args', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+        expect(methodCall.method, 'exportDmaBuf');
+        expect(methodCall.arguments['textureId'], 42);
+        expect(methodCall.arguments['bufferIndex'], 1);
+        return 5;
+      });
+
+      final result = await dataSource.exportDmaBuf(textureId: 42, bufferIndex: 1);
+      expect(result, 5);
+    });
   });
 }

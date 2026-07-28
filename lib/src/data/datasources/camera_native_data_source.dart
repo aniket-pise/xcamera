@@ -256,4 +256,67 @@ abstract class CameraNativeDataSource {
   ///
   /// Throws a [CameraException] if disposal fails.
   Future<void> dispose(int textureId);
+
+  /// Retrieves supported V4L2 hardware controls for a camera node.
+  Future<List<Map<String, dynamic>>> getSupportedControls(String node);
+
+  /// Sets a V4L2 hardware control value.
+  Future<bool> setControl({
+    required String node,
+    required int controlId,
+    required int value,
+  });
+
+  /// Sets C++ SIMD frame rotation and horizontal mirroring.
+  Future<void> setRotationAndMirror({
+    required int textureId,
+    required int rotation,
+    required bool mirror,
+  });
+
+  /// Broadcast stream for system udev camera hot-plug events (add/remove).
+  Stream<Map<String, dynamic>> get deviceEventsStream;
+
+  /// Retrieves performance metrics for a specific active stream.
+  Future<Map<String, dynamic>> getPerformanceMetrics(int textureId);
+
+  /// Saves the last [durationSeconds] from the in-memory RAM pre-roll buffer to disk.
+  Future<String> savePreRollVideo({
+    required int textureId,
+    required String outputPath,
+    required int durationSeconds,
+  });
+
+  /// Broadcast stream for real-time motion detection events.
+  Stream<Map<String, dynamic>> get motionEventsStream;
+
+  Future<void> startMotionDetection({required int textureId, required int threshold});
+  Future<void> stopMotionDetection({required int textureId});
+
+  Future<bool> startVirtualCamera({required int textureId, required String deviceNode});
+  Future<void> stopVirtualCamera({required int textureId});
+
+  Future<void> setWatermarkConfig({
+    required int textureId,
+    required String text,
+    required bool enableTimestamp,
+  });
+
+  Future<void> setDigitalZoom({
+    required int textureId,
+    required double zoom,
+    required double panX,
+    required double panY,
+  });
+
+  Future<void> setCameraAssistOverlays({
+    required int textureId,
+    required bool focusPeaking,
+    required bool zebraStripes,
+  });
+
+  Future<void> setNightVision({required int textureId, required bool enable});
+  Future<void> setChromaKey({required int textureId, required bool enable});
+  Future<void> setFisheyeCorrection({required int textureId, required bool enable});
+  Future<int> exportDmaBuf({required int textureId, required int bufferIndex});
 }

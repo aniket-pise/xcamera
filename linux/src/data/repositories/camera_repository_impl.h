@@ -96,6 +96,34 @@ namespace XCamera::Data::Repositories {
 		  	uint32_t width,
 		  	uint32_t height
 		  ) override;
+
+		  /**
+		   * @brief Queries the current value of a V4L2 device control.
+		   *
+		   * @param deviceNode The system file path to the camera device.
+		   * @param controlId The V4L2 control identifier ID (e.g. V4L2_CID_BRIGHTNESS).
+		   * @param value Reference to integer where the retrieved control value will be stored.
+		   * @return True if query succeeded, false otherwise.
+		   */
+		  bool GetControl(const std::string& deviceNode, uint32_t controlId, int32_t& value) override;
+
+		  /**
+		   * @brief Sets the value of a V4L2 device control.
+		   *
+		   * @param deviceNode The system file path to the camera device.
+		   * @param controlId The V4L2 control identifier ID.
+		   * @param value The value to apply to the control.
+		   * @return True if update succeeded, false otherwise.
+		   */
+		  bool SetControl(const std::string& deviceNode, uint32_t controlId, int32_t value) override;
+
+		  /**
+		   * @brief Enumerates all queryable user/camera controls supported by the device.
+		   *
+		   * @param deviceNode The system file path to the camera device.
+		   * @return A vector of V4L2Control domain entities matching all supported controls.
+		   */
+		  std::vector<Domain::Entities::V4L2Control> QueryControls(const std::string& deviceNode) override;
 	};
 } // namespace XCamera::Data::Repositories
 

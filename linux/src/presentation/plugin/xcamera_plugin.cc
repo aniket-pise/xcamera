@@ -13,19 +13,36 @@
 #include "../../../include/xcamera/xcamera_plugin.h"
 #include "../../application/use_cases/enumerate_frame_intervals_use_case.h"
 #include "../../application/use_cases/enumerate_frame_sizes_use_case.h"
+#include "../../application/use_cases/export_dma_buf_use_case.h"
 #include "../../application/use_cases/get_available_cameras_use_case.h"
+#include "../../application/use_cases/get_camera_controls_use_case.h"
+#include "../../application/use_cases/get_performance_metrics_use_case.h"
 #include "../../application/use_cases/get_supported_formats_use_case.h"
 #include "../../application/use_cases/pause_preview_use_case.h"
 #include "../../application/use_cases/pause_recording_use_case.h"
 #include "../../application/use_cases/resume_preview_use_case.h"
 #include "../../application/use_cases/resume_recording_use_case.h"
+#include "../../application/use_cases/save_pre_roll_video_use_case.h"
+#include "../../application/use_cases/set_camera_assist_overlays_use_case.h"
+#include "../../application/use_cases/set_camera_control_use_case.h"
+#include "../../application/use_cases/set_chroma_key_use_case.h"
+#include "../../application/use_cases/set_digital_zoom_use_case.h"
+#include "../../application/use_cases/set_fisheye_correction_use_case.h"
+#include "../../application/use_cases/set_night_vision_use_case.h"
+#include "../../application/use_cases/set_rotation_and_mirror_use_case.h"
+#include "../../application/use_cases/set_watermark_config_use_case.h"
 #include "../../application/use_cases/start_image_stream_use_case.h"
+#include "../../application/use_cases/start_motion_detection_use_case.h"
 #include "../../application/use_cases/start_recording_use_case.h"
 #include "../../application/use_cases/start_streaming_use_case.h"
+#include "../../application/use_cases/start_virtual_camera_use_case.h"
 #include "../../application/use_cases/stop_image_stream_use_case.h"
+#include "../../application/use_cases/stop_motion_detection_use_case.h"
 #include "../../application/use_cases/stop_recording_use_case.h"
 #include "../../application/use_cases/stop_streaming_use_case.h"
+#include "../../application/use_cases/stop_virtual_camera_use_case.h"
 #include "../../application/use_cases/take_picture_use_case.h"
+#include "../../data/drivers/udev/udev_listener.h"
 #include "../../data/repositories/camera_repository_impl.h"
 #include "../../data/repositories/stream_repository_impl.h"
 #include "../texture/camera_texture.h"
@@ -74,6 +91,39 @@ struct PluginState {
       start_image_stream_use_case;
   std::unique_ptr<XCamera::Application::UseCases::StopImageStreamUseCase>
       stop_image_stream_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::GetCameraControlsUseCase>
+      get_camera_controls_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::SetCameraControlUseCase>
+      set_camera_control_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::SetRotationAndMirrorUseCase>
+      set_rotation_and_mirror_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::GetPerformanceMetricsUseCase>
+      get_performance_metrics_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::SavePreRollVideoUseCase>
+      save_pre_roll_video_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::StartMotionDetectionUseCase>
+      start_motion_detection_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::StopMotionDetectionUseCase>
+      stop_motion_detection_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::StartVirtualCameraUseCase>
+      start_virtual_camera_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::StopVirtualCameraUseCase>
+      stop_virtual_camera_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::SetWatermarkConfigUseCase>
+      set_watermark_config_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::SetDigitalZoomUseCase>
+      set_digital_zoom_use_case;
+  std::unique_ptr<
+      XCamera::Application::UseCases::SetCameraAssistOverlaysUseCase>
+      set_camera_assist_overlays_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::SetNightVisionUseCase>
+      set_night_vision_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::SetChromaKeyUseCase>
+      set_chroma_key_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::SetFisheyeCorrectionUseCase>
+      set_fisheye_correction_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::ExportDmaBufUseCase>
+      export_dma_buf_use_case;
 
   PluginState() {
     camera_repository =
@@ -83,6 +133,12 @@ struct PluginState {
 
     get_available_cameras_use_case = std::make_unique<
         XCamera::Application::UseCases::GetAvailableCamerasUseCase>(
+        camera_repository);
+    get_camera_controls_use_case = std::make_unique<
+        XCamera::Application::UseCases::GetCameraControlsUseCase>(
+        camera_repository);
+    set_camera_control_use_case = std::make_unique<
+        XCamera::Application::UseCases::SetCameraControlUseCase>(
         camera_repository);
     get_supported_formats_use_case = std::make_unique<
         XCamera::Application::UseCases::GetSupportedFormatsUseCase>(
@@ -126,6 +182,48 @@ struct PluginState {
     stop_image_stream_use_case = std::make_unique<
         XCamera::Application::UseCases::StopImageStreamUseCase>(
         stream_repository);
+    set_rotation_and_mirror_use_case = std::make_unique<
+        XCamera::Application::UseCases::SetRotationAndMirrorUseCase>(
+        stream_repository);
+    get_performance_metrics_use_case = std::make_unique<
+        XCamera::Application::UseCases::GetPerformanceMetricsUseCase>(
+        stream_repository);
+    save_pre_roll_video_use_case = std::make_unique<
+        XCamera::Application::UseCases::SavePreRollVideoUseCase>(
+        stream_repository);
+    start_motion_detection_use_case = std::make_unique<
+        XCamera::Application::UseCases::StartMotionDetectionUseCase>(
+        stream_repository);
+    stop_motion_detection_use_case = std::make_unique<
+        XCamera::Application::UseCases::StopMotionDetectionUseCase>(
+        stream_repository);
+    start_virtual_camera_use_case = std::make_unique<
+        XCamera::Application::UseCases::StartVirtualCameraUseCase>(
+        stream_repository);
+    stop_virtual_camera_use_case = std::make_unique<
+        XCamera::Application::UseCases::StopVirtualCameraUseCase>(
+        stream_repository);
+    set_watermark_config_use_case = std::make_unique<
+        XCamera::Application::UseCases::SetWatermarkConfigUseCase>(
+        stream_repository);
+    set_digital_zoom_use_case =
+        std::make_unique<XCamera::Application::UseCases::SetDigitalZoomUseCase>(
+            stream_repository);
+    set_camera_assist_overlays_use_case = std::make_unique<
+        XCamera::Application::UseCases::SetCameraAssistOverlaysUseCase>(
+        stream_repository);
+    set_night_vision_use_case =
+        std::make_unique<XCamera::Application::UseCases::SetNightVisionUseCase>(
+            stream_repository);
+    set_chroma_key_use_case =
+        std::make_unique<XCamera::Application::UseCases::SetChromaKeyUseCase>(
+            stream_repository);
+    set_fisheye_correction_use_case = std::make_unique<
+        XCamera::Application::UseCases::SetFisheyeCorrectionUseCase>(
+        stream_repository);
+    export_dma_buf_use_case =
+        std::make_unique<XCamera::Application::UseCases::ExportDmaBufUseCase>(
+            stream_repository);
   }
 };
 
@@ -135,6 +233,9 @@ struct _XcameraPlugin {
   FlTextureRegistrar *texture_registrar;
   PluginState *state;
   FlEventChannel *image_stream_channel;
+  FlEventChannel *device_events_channel;
+  FlEventChannel *motion_events_channel;
+  std::unique_ptr<XCamera::Data::Drivers::Udev::UdevListener> udev_listener;
   bool is_image_streaming;
   std::atomic<bool> is_frame_pending;
 };
@@ -600,11 +701,13 @@ static FlMethodResponse *start_recording(XcameraPlugin *self, FlValue *args) {
 
   bool enable_audio = true;
   FlValue *enable_audio_val = fl_value_lookup_string(args, "enableAudio");
-  if (enable_audio_val && fl_value_get_type(enable_audio_val) == FL_VALUE_TYPE_BOOL) {
+  if (enable_audio_val &&
+      fl_value_get_type(enable_audio_val) == FL_VALUE_TYPE_BOOL) {
     enable_audio = fl_value_get_bool(enable_audio_val);
   }
 
-  bool success = self->state->start_recording_use_case->Execute(texture_id, enable_audio);
+  bool success =
+      self->state->start_recording_use_case->Execute(texture_id, enable_audio);
   if (!success) {
     return FL_METHOD_RESPONSE(fl_method_error_response_new(
         "RECORD_ERROR", "Failed to start video recording session", nullptr));
@@ -705,21 +808,82 @@ static FlMethodResponse *resume_preview(XcameraPlugin *self, FlValue *args) {
   return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
 }
 
-static FlMethodErrorResponse* image_stream_listen_cb(FlEventChannel* channel,
-                                                     FlValue* args,
+static FlMethodErrorResponse *image_stream_listen_cb(FlEventChannel *channel,
+                                                     FlValue *args,
                                                      gpointer user_data) {
   return nullptr;
 }
 
-static FlMethodErrorResponse* image_stream_cancel_cb(FlEventChannel* channel,
-                                                     FlValue* args,
+static FlMethodErrorResponse *image_stream_cancel_cb(FlEventChannel *channel,
+                                                     FlValue *args,
                                                      gpointer user_data) {
-  XcameraPlugin* self = XCAMERA_PLUGIN(user_data);
+  XcameraPlugin *self = XCAMERA_PLUGIN(user_data);
   self->is_image_streaming = false;
   return nullptr;
 }
 
-static FlMethodResponse *start_image_stream(XcameraPlugin *self, FlValue *args) {
+static FlMethodErrorResponse *device_events_listen_cb(FlEventChannel *channel,
+                                                      FlValue *args,
+                                                      gpointer user_data) {
+  XcameraPlugin *self = XCAMERA_PLUGIN(user_data);
+
+  if (!self->udev_listener) {
+    self->udev_listener =
+        std::make_unique<XCamera::Data::Drivers::Udev::UdevListener>();
+  }
+
+  self->udev_listener->Start([self](const std::string &action,
+                                    const std::string &deviceNode) {
+    struct DeviceEventData {
+      XcameraPlugin *plugin;
+      std::string action;
+      std::string device_node;
+    };
+
+    DeviceEventData *data = new DeviceEventData{
+        .plugin = self,
+        .action = action,
+        .device_node = deviceNode,
+    };
+
+    g_idle_add(
+        [](gpointer user_data) -> gboolean {
+          DeviceEventData *ev = static_cast<DeviceEventData *>(user_data);
+          XcameraPlugin *plugin = ev->plugin;
+
+          if (plugin && plugin->device_events_channel) {
+            g_autoptr(FlValue) map = fl_value_new_map();
+            fl_value_set_string_take(
+                map, "deviceNode",
+                fl_value_new_string(ev->device_node.c_str()));
+            fl_value_set_string_take(map, "action",
+                                     fl_value_new_string(ev->action.c_str()));
+
+            fl_event_channel_send(plugin->device_events_channel, map, nullptr,
+                                  nullptr);
+          }
+
+          delete ev;
+          return G_SOURCE_REMOVE;
+        },
+        data);
+  });
+
+  return nullptr;
+}
+
+static FlMethodErrorResponse *device_events_cancel_cb(FlEventChannel *channel,
+                                                      FlValue *args,
+                                                      gpointer user_data) {
+  XcameraPlugin *self = XCAMERA_PLUGIN(user_data);
+  if (self->udev_listener) {
+    self->udev_listener->Stop();
+  }
+  return nullptr;
+}
+
+static FlMethodResponse *start_image_stream(XcameraPlugin *self,
+                                            FlValue *args) {
   if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
     return FL_METHOD_RESPONSE(fl_method_error_response_new(
         "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
@@ -736,9 +900,11 @@ static FlMethodResponse *start_image_stream(XcameraPlugin *self, FlValue *args) 
 
   self->state->start_image_stream_use_case->Execute(
       texture_id,
-      [self, texture_id](const uint8_t *bytes, uint32_t width, uint32_t height) {
+      [self, texture_id](const uint8_t *bytes, uint32_t width, uint32_t height,
+                         int64_t timestampUs, uintptr_t nativeBufferAddress) {
         // This callback is called from the background capture thread.
-        // Skip frames if one is already pending on the UI thread to keep latency at zero.
+        // Skip frames if one is already pending on the UI thread to keep
+        // latency at zero.
         if (self->is_frame_pending.exchange(true)) {
           return;
         }
@@ -749,6 +915,8 @@ static FlMethodResponse *start_image_stream(XcameraPlugin *self, FlValue *args) 
           int64_t texture_id;
           uint32_t width;
           uint32_t height;
+          int64_t timestamp_us;
+          uintptr_t native_buffer_address;
           std::vector<uint8_t> data;
         };
 
@@ -757,6 +925,8 @@ static FlMethodResponse *start_image_stream(XcameraPlugin *self, FlValue *args) 
             .texture_id = texture_id,
             .width = width,
             .height = height,
+            .timestamp_us = timestampUs,
+            .native_buffer_address = nativeBufferAddress,
             .data = std::vector<uint8_t>(bytes, bytes + width * height * 4)};
 
         g_idle_add(
@@ -774,18 +944,24 @@ static FlMethodResponse *start_image_stream(XcameraPlugin *self, FlValue *args) 
                 auto it = plugin->state->active_textures.find(fd->texture_id);
                 if (it != plugin->state->active_textures.end()) {
                   g_autoptr(FlValue) event = fl_value_new_map();
-                  fl_value_set_string_take(
-                      event, "textureId", fl_value_new_int(fd->texture_id));
+                  fl_value_set_string_take(event, "textureId",
+                                           fl_value_new_int(fd->texture_id));
                   fl_value_set_string_take(event, "width",
                                            fl_value_new_int(fd->width));
                   fl_value_set_string_take(event, "height",
                                            fl_value_new_int(fd->height));
+                  fl_value_set_string_take(event, "monotonicTimestampUs",
+                                           fl_value_new_int(fd->timestamp_us));
+                  fl_value_set_string_take(
+                      event, "nativeBufferAddress",
+                      fl_value_new_int(
+                          static_cast<int64_t>(fd->native_buffer_address)));
 
                   g_autoptr(FlValue) planes = fl_value_new_list();
                   g_autoptr(FlValue) plane = fl_value_new_map();
 
-                  g_autoptr(FlValue) bytes_val = fl_value_new_uint8_list(
-                      fd->data.data(), fd->data.size());
+                  g_autoptr(FlValue) bytes_val =
+                      fl_value_new_uint8_list(fd->data.data(), fd->data.size());
                   fl_value_set_string_take(plane, "bytes",
                                            g_steal_pointer(&bytes_val));
                   fl_value_set_string_take(plane, "bytesPerRow",
@@ -827,6 +1003,494 @@ static FlMethodResponse *stop_image_stream(XcameraPlugin *self, FlValue *args) {
   self->state->stop_image_stream_use_case->Execute(texture_id);
 
   return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *get_supported_controls(XcameraPlugin *self,
+                                                FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *node_val = fl_value_lookup_string(args, "node");
+  if (!node_val || fl_value_get_type(node_val) != FL_VALUE_TYPE_STRING) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing or invalid camera node", nullptr));
+  }
+  const char *node = fl_value_get_string(node_val);
+
+  std::vector<XCamera::Domain::Entities::V4L2Control> controls =
+      self->state->get_camera_controls_use_case->Execute(node);
+
+  g_autoptr(FlValue) result_list = fl_value_new_list();
+
+  for (const auto &ctrl : controls) {
+    g_autoptr(FlValue) map = fl_value_new_map();
+    fl_value_set_string_take(map, "id", fl_value_new_int(ctrl.id));
+    fl_value_set_string_take(map, "name",
+                             fl_value_new_string(ctrl.name.c_str()));
+    fl_value_set_string_take(map, "type", fl_value_new_int(ctrl.type));
+    fl_value_set_string_take(map, "minimum", fl_value_new_int(ctrl.minimum));
+    fl_value_set_string_take(map, "maximum", fl_value_new_int(ctrl.maximum));
+    fl_value_set_string_take(map, "step", fl_value_new_int(ctrl.step));
+    fl_value_set_string_take(map, "defaultValue",
+                             fl_value_new_int(ctrl.default_value));
+    fl_value_set_string_take(map, "currentValue",
+                             fl_value_new_int(ctrl.current_value));
+    fl_value_set_string_take(map, "flags", fl_value_new_int(ctrl.flags));
+
+    fl_value_append_take(result_list, g_steal_pointer(&map));
+  }
+
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(result_list));
+}
+
+static FlMethodResponse *set_control(XcameraPlugin *self, FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *node_val = fl_value_lookup_string(args, "node");
+  FlValue *id_val = fl_value_lookup_string(args, "id");
+  FlValue *val_val = fl_value_lookup_string(args, "value");
+
+  if (!node_val || fl_value_get_type(node_val) != FL_VALUE_TYPE_STRING ||
+      !id_val || fl_value_get_type(id_val) != FL_VALUE_TYPE_INT || !val_val ||
+      fl_value_get_type(val_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing or invalid setControl parameters",
+        nullptr));
+  }
+
+  const char *node = fl_value_get_string(node_val);
+  uint32_t control_id = fl_value_get_int(id_val);
+  int32_t value = fl_value_get_int(val_val);
+
+  bool success = self->state->set_camera_control_use_case->Execute(
+      node, control_id, value);
+
+  return FL_METHOD_RESPONSE(
+      fl_method_success_response_new(fl_value_new_bool(success)));
+}
+
+static FlMethodResponse *set_rotation_and_mirror(XcameraPlugin *self,
+                                                 FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *rot_val = fl_value_lookup_string(args, "rotation");
+  FlValue *mir_val = fl_value_lookup_string(args, "mirror");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT || !rot_val ||
+      fl_value_get_type(rot_val) != FL_VALUE_TYPE_INT || !mir_val ||
+      fl_value_get_type(mir_val) != FL_VALUE_TYPE_BOOL) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS",
+        "Missing or invalid setRotationAndMirror parameters", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  int rotation = fl_value_get_int(rot_val);
+  bool mirror = fl_value_get_bool(mir_val);
+
+  self->state->set_rotation_and_mirror_use_case->Execute(texture_id, rotation,
+                                                         mirror);
+
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *get_performance_metrics(XcameraPlugin *self,
+                                                 FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  double fps = 0.0;
+  double latency_ms = 0.0;
+  uint32_t dropped = 0;
+
+  bool success = self->state->get_performance_metrics_use_case->Execute(
+      texture_id, &fps, &latency_ms, &dropped);
+
+  g_autoptr(FlValue) map = fl_value_new_map();
+  fl_value_set_string_take(map, "textureId", fl_value_new_int(texture_id));
+  fl_value_set_string_take(map, "fps", fl_value_new_float(fps));
+  fl_value_set_string_take(map, "latencyMs", fl_value_new_float(latency_ms));
+  fl_value_set_string_take(map, "bitrateKbps", fl_value_new_int(0));
+  fl_value_set_string_take(map, "droppedFrames", fl_value_new_int(dropped));
+
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(map));
+}
+
+static FlMethodResponse *save_pre_roll_video(XcameraPlugin *self,
+                                             FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *path_val = fl_value_lookup_string(args, "outputPath");
+  FlValue *dur_val = fl_value_lookup_string(args, "durationSeconds");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT ||
+      !path_val || fl_value_get_type(path_val) != FL_VALUE_TYPE_STRING) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing parameters for savePreRollVideo",
+        nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  const char *output_path = fl_value_get_string(path_val);
+  uint32_t duration =
+      (dur_val && fl_value_get_type(dur_val) == FL_VALUE_TYPE_INT)
+          ? static_cast<uint32_t>(fl_value_get_int(dur_val))
+          : 15;
+
+  std::string saved_path = self->state->save_pre_roll_video_use_case->Execute(
+      texture_id, output_path, duration);
+
+  if (saved_path.empty()) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "SAVE_FAILED", "Failed to save pre-roll buffer to disk", nullptr));
+  }
+
+  g_autoptr(FlValue) result = fl_value_new_string(saved_path.c_str());
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+}
+
+static FlMethodErrorResponse *motion_events_listen_cb(FlEventChannel *channel,
+                                                      FlValue *args,
+                                                      gpointer user_data) {
+  return nullptr;
+}
+
+static FlMethodErrorResponse *motion_events_cancel_cb(FlEventChannel *channel,
+                                                      FlValue *args,
+                                                      gpointer user_data) {
+  return nullptr;
+}
+
+static FlMethodResponse *start_motion_detection(XcameraPlugin *self,
+                                                FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *thresh_val = fl_value_lookup_string(args, "threshold");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  uint8_t threshold =
+      (thresh_val && fl_value_get_type(thresh_val) == FL_VALUE_TYPE_INT)
+          ? static_cast<uint8_t>(fl_value_get_int(thresh_val))
+          : 25;
+
+  self->state->start_motion_detection_use_case->Execute(
+      texture_id, threshold, [self, texture_id](double motionScore) {
+        struct MotionData {
+          XcameraPlugin *plugin;
+          int64_t texture_id;
+          double score;
+        };
+
+        MotionData *md = new MotionData{
+            .plugin = self,
+            .texture_id = texture_id,
+            .score = motionScore,
+        };
+
+        g_idle_add(
+            [](gpointer data) -> gboolean {
+              MotionData *m = static_cast<MotionData *>(data);
+              XcameraPlugin *plugin = m->plugin;
+
+              if (plugin && plugin->motion_events_channel) {
+                struct timeval tv{};
+                gettimeofday(&tv, nullptr);
+                int64_t ts_us =
+                    static_cast<int64_t>(tv.tv_sec) * 1000000 + tv.tv_usec;
+
+                g_autoptr(FlValue) map = fl_value_new_map();
+                fl_value_set_string_take(map, "textureId",
+                                         fl_value_new_int(m->texture_id));
+                fl_value_set_string_take(map, "motionPercentage",
+                                         fl_value_new_float(m->score));
+                fl_value_set_string_take(map, "isMotionDetected",
+                                         fl_value_new_bool(m->score > 1.0));
+                fl_value_set_string_take(map, "timestampUs",
+                                         fl_value_new_int(ts_us));
+
+                fl_event_channel_send(plugin->motion_events_channel, map,
+                                      nullptr, nullptr);
+              }
+
+              delete m;
+              return G_SOURCE_REMOVE;
+            },
+            md);
+      });
+
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *stop_motion_detection(XcameraPlugin *self,
+                                               FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  self->state->stop_motion_detection_use_case->Execute(texture_id);
+
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *start_virtual_camera(XcameraPlugin *self,
+                                              FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *node_val = fl_value_lookup_string(args, "deviceNode");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT ||
+      !node_val || fl_value_get_type(node_val) != FL_VALUE_TYPE_STRING) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing parameters for startVirtualCamera",
+        nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  const char *device_node = fl_value_get_string(node_val);
+
+  bool success = self->state->start_virtual_camera_use_case->Execute(
+      texture_id, device_node);
+  return FL_METHOD_RESPONSE(
+      fl_method_success_response_new(fl_value_new_bool(success)));
+}
+
+static FlMethodResponse *stop_virtual_camera(XcameraPlugin *self,
+                                             FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  self->state->stop_virtual_camera_use_case->Execute(texture_id);
+
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *set_watermark_config(XcameraPlugin *self,
+                                              FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *text_val = fl_value_lookup_string(args, "text");
+  FlValue *ts_val = fl_value_lookup_string(args, "enableTimestamp");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  const char *text =
+      (text_val && fl_value_get_type(text_val) == FL_VALUE_TYPE_STRING)
+          ? fl_value_get_string(text_val)
+          : "";
+  bool enable_timestamp =
+      (ts_val && fl_value_get_type(ts_val) == FL_VALUE_TYPE_BOOL)
+          ? fl_value_get_bool(ts_val)
+          : false;
+
+  self->state->set_watermark_config_use_case->Execute(texture_id, text,
+                                                      enable_timestamp);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *set_digital_zoom(XcameraPlugin *self, FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *zoom_val = fl_value_lookup_string(args, "zoom");
+  FlValue *px_val = fl_value_lookup_string(args, "panX");
+  FlValue *py_val = fl_value_lookup_string(args, "panY");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  double zoom = (zoom_val && fl_value_get_type(zoom_val) == FL_VALUE_TYPE_FLOAT)
+                    ? fl_value_get_float(zoom_val)
+                    : 1.0;
+  double pan_x = (px_val && fl_value_get_type(px_val) == FL_VALUE_TYPE_FLOAT)
+                     ? fl_value_get_float(px_val)
+                     : 0.0;
+  double pan_y = (py_val && fl_value_get_type(py_val) == FL_VALUE_TYPE_FLOAT)
+                     ? fl_value_get_float(py_val)
+                     : 0.0;
+
+  self->state->set_digital_zoom_use_case->Execute(texture_id, zoom, pan_x,
+                                                  pan_y);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *set_camera_assist_overlays(XcameraPlugin *self,
+                                                    FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *fp_val = fl_value_lookup_string(args, "focusPeaking");
+  FlValue *zs_val = fl_value_lookup_string(args, "zebraStripes");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  bool focus_peaking =
+      (fp_val && fl_value_get_type(fp_val) == FL_VALUE_TYPE_BOOL)
+          ? fl_value_get_bool(fp_val)
+          : false;
+  bool zebra_stripes =
+      (zs_val && fl_value_get_type(zs_val) == FL_VALUE_TYPE_BOOL)
+          ? fl_value_get_bool(zs_val)
+          : false;
+
+  self->state->set_camera_assist_overlays_use_case->Execute(
+      texture_id, focus_peaking, zebra_stripes);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *set_night_vision(XcameraPlugin *self, FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *enable_val = fl_value_lookup_string(args, "enable");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  bool enable =
+      (enable_val && fl_value_get_type(enable_val) == FL_VALUE_TYPE_BOOL)
+          ? fl_value_get_bool(enable_val)
+          : false;
+
+  self->state->set_night_vision_use_case->Execute(texture_id, enable);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *set_chroma_key(XcameraPlugin *self, FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *enable_val = fl_value_lookup_string(args, "enable");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  bool enable =
+      (enable_val && fl_value_get_type(enable_val) == FL_VALUE_TYPE_BOOL)
+          ? fl_value_get_bool(enable_val)
+          : false;
+
+  self->state->set_chroma_key_use_case->Execute(texture_id, enable);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *set_fisheye_correction(XcameraPlugin *self,
+                                                FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *enable_val = fl_value_lookup_string(args, "enable");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  bool enable =
+      (enable_val && fl_value_get_type(enable_val) == FL_VALUE_TYPE_BOOL)
+          ? fl_value_get_bool(enable_val)
+          : false;
+
+  self->state->set_fisheye_correction_use_case->Execute(texture_id, enable);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *export_dma_buf(XcameraPlugin *self, FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *idx_val = fl_value_lookup_string(args, "bufferIndex");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  uint32_t buffer_index =
+      (idx_val && fl_value_get_type(idx_val) == FL_VALUE_TYPE_INT)
+          ? fl_value_get_int(idx_val)
+          : 0;
+
+  int fd =
+      self->state->export_dma_buf_use_case->Execute(texture_id, buffer_index);
+  g_autoptr(FlValue) result = fl_value_new_int(fd);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(result));
 }
 
 static void xcamera_plugin_handle_method_call(XcameraPlugin *self,
@@ -874,6 +1538,45 @@ static void xcamera_plugin_handle_method_call(XcameraPlugin *self,
     response = start_image_stream(self, fl_method_call_get_args(method_call));
   } else if (strcmp(method, "stopImageStream") == 0) {
     response = stop_image_stream(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "getSupportedControls") == 0) {
+    response =
+        get_supported_controls(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "setControl") == 0) {
+    response = set_control(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "setRotationAndMirror") == 0) {
+    response =
+        set_rotation_and_mirror(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "getPerformanceMetrics") == 0) {
+    response =
+        get_performance_metrics(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "savePreRollVideo") == 0) {
+    response = save_pre_roll_video(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "startMotionDetection") == 0) {
+    response =
+        start_motion_detection(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "stopMotionDetection") == 0) {
+    response =
+        stop_motion_detection(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "startVirtualCamera") == 0) {
+    response = start_virtual_camera(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "stopVirtualCamera") == 0) {
+    response = stop_virtual_camera(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "setWatermarkConfig") == 0) {
+    response = set_watermark_config(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "setDigitalZoom") == 0) {
+    response = set_digital_zoom(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "setCameraAssistOverlays") == 0) {
+    response =
+        set_camera_assist_overlays(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "setNightVision") == 0) {
+    response = set_night_vision(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "setChromaKey") == 0) {
+    response = set_chroma_key(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "setFisheyeCorrection") == 0) {
+    response =
+        set_fisheye_correction(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "exportDmaBuf") == 0) {
+    response = export_dma_buf(self, fl_method_call_get_args(method_call));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -906,6 +1609,10 @@ static void xcamera_plugin_dispose(GObject *object) {
     g_object_unref(self->image_stream_channel);
     self->image_stream_channel = nullptr;
   }
+  if (self->device_events_channel) {
+    g_object_unref(self->device_events_channel);
+    self->device_events_channel = nullptr;
+  }
   G_OBJECT_CLASS(xcamera_plugin_parent_class)->dispose(object);
 }
 
@@ -918,6 +1625,7 @@ static void xcamera_plugin_init(XcameraPlugin *self) {
   self->texture_registrar = nullptr;
   self->state = new PluginState();
   self->image_stream_channel = nullptr;
+  self->device_events_channel = nullptr;
   self->is_image_streaming = false;
   self->is_frame_pending.store(false);
 }
@@ -943,15 +1651,32 @@ void xcamera_plugin_register_with_registrar(FlPluginRegistrar *registrar) {
       channel, method_call_cb, g_object_ref(plugin), g_object_unref);
 
   g_autoptr(FlStandardMethodCodec) event_codec = fl_standard_method_codec_new();
-  plugin->image_stream_channel = fl_event_channel_new(
-      fl_plugin_registrar_get_messenger(registrar),
-      "xcamera/imageStream", FL_METHOD_CODEC(event_codec));
+  plugin->image_stream_channel =
+      fl_event_channel_new(fl_plugin_registrar_get_messenger(registrar),
+                           "plugins.flutter.dev/xcamera/image_stream", FL_METHOD_CODEC(event_codec));
   fl_event_channel_set_stream_handlers(
-      plugin->image_stream_channel,
-      image_stream_listen_cb,
-      image_stream_cancel_cb,
-      g_object_ref(plugin),
-      g_object_unref);
+      plugin->image_stream_channel, image_stream_listen_cb,
+      image_stream_cancel_cb, g_object_ref(plugin), g_object_unref);
+
+  g_autoptr(FlStandardMethodCodec) dev_event_codec =
+      fl_standard_method_codec_new();
+  plugin->device_events_channel =
+      fl_event_channel_new(fl_plugin_registrar_get_messenger(registrar),
+                           "plugins.flutter.dev/xcamera/device_events",
+                           FL_METHOD_CODEC(dev_event_codec));
+  fl_event_channel_set_stream_handlers(
+      plugin->device_events_channel, device_events_listen_cb,
+      device_events_cancel_cb, g_object_ref(plugin), g_object_unref);
+
+  g_autoptr(FlStandardMethodCodec) motion_event_codec =
+      fl_standard_method_codec_new();
+  plugin->motion_events_channel =
+      fl_event_channel_new(fl_plugin_registrar_get_messenger(registrar),
+                           "plugins.flutter.dev/xcamera/motion_events",
+                           FL_METHOD_CODEC(motion_event_codec));
+  fl_event_channel_set_stream_handlers(
+      plugin->motion_events_channel, motion_events_listen_cb,
+      motion_events_cancel_cb, g_object_ref(plugin), g_object_unref);
 
   g_object_unref(plugin);
 }

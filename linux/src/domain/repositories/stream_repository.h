@@ -91,7 +91,8 @@ namespace XCamera::Domain::Repositories {
        * @brief Starts raw image streaming of video frames.
        *
        * This method registers a callback function that will be invoked for
-       * each captured video frame, delivering raw image data in RGBA format.
+       * each captured video frame, delivering raw image data in RGBA format
+       * along with frame metadata.
        *
        * The image stream is independent of the preview texture, allowing
        * simultaneous preview rendering and raw frame processing. This is
@@ -100,17 +101,23 @@ namespace XCamera::Domain::Repositories {
        *
        * @param textureId The target texture ID to start image stream for.
        * @param callback Callback function invoked on every new frame.
-       *                 Receives RGBA pixel data, width, and height.
-       *                 The callback is invoked from a background thread
-       *                 and should return quickly to avoid blocking the
-       *                 capture loop.
+       *                 Receives RGBA pixel data, width, height, timestamp,
+       *                 and native buffer address. The callback is invoked
+       *                 from a background thread and should return quickly
+       *                 to avoid blocking the capture loop.
        *
        * @throws CameraException if the operation fails due to invalid
        *         texture ID, device disconnection, or system-level errors.
        */
       virtual void StartImageStream(
         int64_t textureId,
-        std::function<void(const uint8_t* bytes, uint32_t width, uint32_t height)> callback
+        std::function<void(
+          const uint8_t* bytes,
+          uint32_t width,
+          uint32_t height,
+          int64_t timestampUs,
+          uintptr_t nativeBufferAddress
+        )> callback
       ) = 0;
 
       /**
@@ -161,7 +168,8 @@ namespace XCamera::Domain::Repositories {
        * @brief Starts an H.264 video recording session to a file.
        *
        * This method begins encoding and saving the video stream to a file
-       * using the H.264 codec.
+       * using the H.264 codec. Optionally enables audio capture from the
+       * microphone when enableAudio is true.
        *
        * @param textureId The target texture ID to record from.
        * @param enableAudio Whether to capture and encode audio from the microphone.
@@ -230,6 +238,164 @@ namespace XCamera::Domain::Repositories {
        *         texture ID, no active stream to stop, or system-level errors.
        */
       virtual void StopStreaming(int64_t textureId) = 0;
+
+      /**
+       * @brief Sets the rotation and mirroring of the video stream.
+       *
+       * @param textureId The target texture ID.
+       * @param rotation Rotation angle in degrees (0, 90, 180, 270).
+       * @param mirror Whether to mirror the image horizontally.
+       */
+      virtual void SetRotationAndMirror(int64_t textureId, int rotation, bool mirror) = 0;
+
+      /**
+       * @brief Retrieves performance metrics for the video stream.
+       *
+       * @param textureId The target texture ID.
+       * @param outFps Output pointer for frames per second.
+       * @param outLatencyMs Output pointer for latency in milliseconds.
+       * @param outDropped Output pointer for dropped frame count.
+       *
+       * @return true if metrics were retrieved successfully, false otherwise.
+       */
+      virtual bool GetPerformanceMetrics(
+        int64_t textureId,
+        double* outFps,
+        double* outLatencyMs,
+        uint32_t* outDropped
+      ) = 0;
+
+      /**
+       * @brief Saves a pre-roll video clip from the buffer.
+       *
+       * This method saves a video clip of the specified duration from
+       * the pre-roll buffer to the output path.
+       *
+       * @param textureId The target texture ID.
+       * @param outputPath The destination file path for the saved video.
+       * @param durationSeconds The duration of the pre-roll clip in seconds.
+       *
+       * @return The file path of the saved video on success, empty string on failure.
+       */
+      virtual std::string SavePreRollVideo(
+        int64_t textureId,
+        const std::string& outputPath,
+        uint32_t durationSeconds
+      ) = 0;
+
+      /**
+       * @brief Starts motion detection on the video stream.
+       *
+       * @param textureId The target texture ID.
+       * @param threshold Sensitivity threshold for motion detection (0-255).
+       * @param callback Callback invoked with the motion score for each frame.
+       */
+      virtual void StartMotionDetection(
+        int64_t textureId,
+        uint8_t threshold,
+        std::function<void(double motionScore)> callback
+      ) = 0;
+
+      /**
+       * @brief Stops motion detection on the video stream.
+       *
+       * @param textureId The target texture ID.
+       */
+      virtual void StopMotionDetection(int64_t textureId) = 0;
+
+      /**
+       * @brief Starts streaming to a virtual camera device.
+       *
+       * @param textureId The target texture ID.
+       * @param deviceNode The virtual camera device node (e.g., "/dev/video2").
+       *
+       * @return true if the virtual camera was started successfully, false otherwise.
+       */
+      virtual bool StartVirtualCamera(int64_t textureId, const std::string& deviceNode) = 0;
+
+      /**
+       * @brief Stops streaming to the virtual camera device.
+       *
+       * @param textureId The target texture ID.
+       */
+      virtual void StopVirtualCamera(int64_t textureId) = 0;
+
+      /**
+       * @brief Sets the watermark configuration for the video stream.
+       *
+       * @param textureId The target texture ID.
+       * @param text The watermark text to overlay.
+       * @param enableTimestamp Whether to overlay the current timestamp.
+       */
+      virtual void SetWatermarkConfig(
+        int64_t textureId,
+        const std::string& text,
+        bool enableTimestamp
+      ) = 0;
+
+      /**
+       * @brief Sets the digital zoom parameters for the video stream.
+       *
+       * @param textureId The target texture ID.
+       * @param zoom The zoom factor (1.0 = no zoom).
+       * @param panX Horizontal pan offset (0.0 = center).
+       * @param panY Vertical pan offset (0.0 = center).
+       */
+      virtual void SetDigitalZoom(
+        int64_t textureId,
+        double zoom,
+        double panX,
+        double panY
+      ) = 0;
+
+      /**
+       * @brief Configures camera assist overlays for the video stream.
+       *
+       * @param textureId The target texture ID.
+       * @param focusPeaking Whether to enable focus peaking overlay.
+       * @param zebraStripes Whether to enable zebra stripes overlay.
+       */
+      virtual void SetCameraAssistOverlays(
+        int64_t textureId,
+        bool focusPeaking,
+        bool zebraStripes
+      ) = 0;
+
+      /**
+       * @brief Enables or disables night vision mode.
+       *
+       * @param textureId The target texture ID.
+       * @param enable Whether to enable night vision mode.
+       */
+      virtual void SetNightVision(int64_t textureId, bool enable) = 0;
+
+      /**
+       * @brief Enables or disables chroma key (green screen) mode.
+       *
+       * @param textureId The target texture ID.
+       * @param enable Whether to enable chroma key mode.
+       */
+      virtual void SetChromaKey(int64_t textureId, bool enable) = 0;
+
+      /**
+       * @brief Enables or disables fisheye correction.
+       *
+       * @param textureId The target texture ID.
+       * @param enable Whether to enable fisheye correction.
+       */
+      virtual void SetFisheyeCorrection(int64_t textureId, bool enable) = 0;
+
+
+
+      /**
+       * @brief Exports a V4L2 buffer as a DMA-BUF file descriptor.
+       *
+       * @param textureId The target texture ID.
+       * @param bufferIndex The index of the buffer to export.
+       *
+       * @return A valid DMA-BUF file descriptor on success, -1 on failure.
+       */
+      virtual int ExportDmaBuf(int64_t textureId, uint32_t bufferIndex) = 0;
   };
 } // namespace XCamera::Domain::Repositories
 

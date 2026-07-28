@@ -1,0 +1,23 @@
+// test/application/use_cases/stop_streaming_use_case_test.dart
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:xcamera/src/application/use_cases/stop_streaming_use_case.dart';
+import 'fake_camera_repository.dart';
+
+void main() {
+  group('StopStreamingUseCase', () {
+    test('delegates correct method', () async {
+      bool invoked = false;
+      final repository = FakeCameraRepository(
+        onCall: (method, args) {
+          expect(method, 'stopStreaming');
+          expect(args['textureId'], 42);
+          invoked = true;
+          return null;
+        },
+      );
+      await StopStreamingUseCase(repository)(42);
+      expect(invoked, true);
+    });
+  });
+}

@@ -16,7 +16,11 @@ import 'camera_native_data_source.dart';
 class CameraNativeDataSourceImpl implements CameraNativeDataSource {
   /// The method channel used for platform communication.
   final MethodChannel _methodChannel;
-  static const EventChannel _imageStreamChannel = EventChannel('xcamera/imageStream');
+
+  /// Event channels for receiving data from the native platform.
+  static const EventChannel _imageStreamChannel = EventChannel('plugins.flutter.dev/xcamera/image_stream');
+  static const EventChannel _deviceEventsChannel = EventChannel('plugins.flutter.dev/xcamera/device_events');
+  static const EventChannel _motionEventsChannel = EventChannel('plugins.flutter.dev/xcamera/motion_events');
 
   /// Creates a [CameraNativeDataSourceImpl] instance.
   ///
@@ -100,6 +104,19 @@ class CameraNativeDataSourceImpl implements CameraNativeDataSource {
   }
 
   @override
+  Future<List<Map<String, dynamic>>> getSupportedControls(String node) async {
+    final List<dynamic>? result = await _methodChannel.invokeListMethod<dynamic>('getSupportedControls', {
+      'node': node,
+    });
+
+    if (result == null) {
+      return [];
+    } else {
+      return result.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+  }
+
+  @override
   Future<int> initialize(String node) async {
     final int? result = await _methodChannel.invokeMethod<int>('initializeCamera', {
       'node': node,
@@ -113,6 +130,13 @@ class CameraNativeDataSourceImpl implements CameraNativeDataSource {
     } else {
       return result;
     }
+  }
+
+  @override
+  Future<void> dispose(int textureId) async {
+    return await _methodChannel.invokeMethod<void>('disposeCamera', {
+      'textureId': textureId,
+    });
   }
 
   @override
@@ -133,6 +157,13 @@ class CameraNativeDataSourceImpl implements CameraNativeDataSource {
   }
 
   @override
+  Future<void> stopStreaming(int textureId) async {
+    return await _methodChannel.invokeMethod<void>('stopStreaming', {
+      'textureId': textureId,
+    });
+  }
+
+  @override
   Future<void> pausePreview(int textureId) async {
     return await _methodChannel.invokeMethod<void>('pausePreview', {
       'textureId': textureId,
@@ -147,11 +178,6 @@ class CameraNativeDataSourceImpl implements CameraNativeDataSource {
   }
 
   @override
-  Stream<Map<dynamic, dynamic>> get imageStream {
-    return _imageStreamChannel.receiveBroadcastStream().cast<Map<dynamic, dynamic>>();
-  }
-
-  @override
   Future<void> startImageStream(int textureId) async {
     return await _methodChannel.invokeMethod<void>('startImageStream', {
       'textureId': textureId,
@@ -163,6 +189,11 @@ class CameraNativeDataSourceImpl implements CameraNativeDataSource {
     return await _methodChannel.invokeMethod<void>('stopImageStream', {
       'textureId': textureId,
     });
+  }
+
+  @override
+  Stream<Map<dynamic, dynamic>> get imageStream {
+    return _imageStreamChannel.receiveBroadcastStream().cast<Map<dynamic, dynamic>>();
   }
 
   @override
@@ -220,16 +251,172 @@ class CameraNativeDataSourceImpl implements CameraNativeDataSource {
   }
 
   @override
-  Future<void> stopStreaming(int textureId) async {
-    return await _methodChannel.invokeMethod<void>('stopStreaming', {
+  Future<String> savePreRollVideo({
+    required int textureId,
+    required String outputPath,
+    required int durationSeconds,
+  }) async {
+    final String? result = await _methodChannel.invokeMethod<String>('savePreRollVideo', {
+      'textureId': textureId,
+      'outputPath': outputPath,
+      'durationSeconds': durationSeconds,
+    });
+    return result ?? '';
+  }
+
+  @override
+  Future<bool> setControl({
+    required String node,
+    required int controlId,
+    required int value,
+  }) async {
+    final bool? result = await _methodChannel.invokeMethod<bool>('setControl', {
+      'node': node,
+      'id': controlId,
+      'value': value,
+    });
+    return result ?? false;
+  }
+
+  @override
+  Future<void> setRotationAndMirror({
+    required int textureId,
+    required int rotation,
+    required bool mirror,
+  }) async {
+    return await _methodChannel.invokeMethod<void>('setRotationAndMirror', {
+      'textureId': textureId,
+      'rotation': rotation,
+      'mirror': mirror,
+    });
+  }
+
+  @override
+  Future<void> setDigitalZoom({
+    required int textureId,
+    required double zoom,
+    required double panX,
+    required double panY,
+  }) async {
+    return await _methodChannel.invokeMethod<void>('setDigitalZoom', {
+      'textureId': textureId,
+      'zoom': zoom,
+      'panX': panX,
+      'panY': panY,
+    });
+  }
+
+  @override
+  Future<void> setWatermarkConfig({
+    required int textureId,
+    required String text,
+    required bool enableTimestamp,
+  }) async {
+    return await _methodChannel.invokeMethod<void>('setWatermarkConfig', {
+      'textureId': textureId,
+      'text': text,
+      'enableTimestamp': enableTimestamp,
+    });
+  }
+
+  @override
+  Future<void> setCameraAssistOverlays({
+    required int textureId,
+    required bool focusPeaking,
+    required bool zebraStripes,
+  }) async {
+    return await _methodChannel.invokeMethod<void>('setCameraAssistOverlays', {
+      'textureId': textureId,
+      'focusPeaking': focusPeaking,
+      'zebraStripes': zebraStripes,
+    });
+  }
+
+  @override
+  Future<void> setNightVision({required int textureId, required bool enable}) async {
+    return await _methodChannel.invokeMethod<void>('setNightVision', {
+      'textureId': textureId,
+      'enable': enable,
+    });
+  }
+
+  @override
+  Future<void> setChromaKey({required int textureId, required bool enable}) async {
+    return await _methodChannel.invokeMethod<void>('setChromaKey', {
+      'textureId': textureId,
+      'enable': enable,
+    });
+  }
+
+  @override
+  Future<void> setFisheyeCorrection({required int textureId, required bool enable}) async {
+    return await _methodChannel.invokeMethod<void>('setFisheyeCorrection', {
+      'textureId': textureId,
+      'enable': enable,
+    });
+  }
+
+  @override
+  Future<void> startMotionDetection({required int textureId, required int threshold}) async {
+    return await _methodChannel.invokeMethod<void>('startMotionDetection', {
+      'textureId': textureId,
+      'threshold': threshold,
+    });
+  }
+
+  @override
+  Future<void> stopMotionDetection({required int textureId}) async {
+    return await _methodChannel.invokeMethod<void>('stopMotionDetection', {
       'textureId': textureId,
     });
   }
 
   @override
-  Future<void> dispose(int textureId) async {
-    return await _methodChannel.invokeMethod<void>('disposeCamera', {
+  Stream<Map<String, dynamic>> get motionEventsStream {
+    return _motionEventsChannel.receiveBroadcastStream().map((dynamic event) {
+      if (event is Map) {
+        return Map<String, dynamic>.from(event);
+      } else {
+        return <String, dynamic>{};
+      }
+    });
+  }
+
+  @override
+  Future<bool> startVirtualCamera({required int textureId, required String deviceNode}) async {
+    final bool? result = await _methodChannel.invokeMethod<bool>('startVirtualCamera', {
+      'textureId': textureId,
+      'deviceNode': deviceNode,
+    });
+    return result ?? false;
+  }
+
+  @override
+  Future<void> stopVirtualCamera({required int textureId}) async {
+    return await _methodChannel.invokeMethod<void>('stopVirtualCamera', {
       'textureId': textureId,
     });
+  }
+
+  @override
+  Future<Map<String, dynamic>> getPerformanceMetrics(int textureId) async {
+    final Map<dynamic, dynamic>? result = await _methodChannel.invokeMethod<Map<dynamic, dynamic>>('getPerformanceMetrics', {
+      'textureId': textureId,
+    });
+    return result != null ? Map<String, dynamic>.from(result) : <String, dynamic>{};
+  }
+
+  @override
+  Stream<Map<String, dynamic>> get deviceEventsStream {
+    return _deviceEventsChannel.receiveBroadcastStream().map((event) => Map<String, dynamic>.from(event as Map));
+  }
+
+  @override
+  Future<int> exportDmaBuf({required int textureId, required int bufferIndex}) async {
+    final int? fd = await _methodChannel.invokeMethod<int>('exportDmaBuf', {
+      'textureId': textureId,
+      'bufferIndex': bufferIndex,
+    });
+    return fd ?? -1;
   }
 }

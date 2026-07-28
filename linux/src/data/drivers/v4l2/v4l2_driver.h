@@ -16,7 +16,7 @@ namespace XCamera::Data::Drivers::V4L2 {
    * supported by a V4L2 device, including the pixel format, resolution,
    * and supported frame rates.
    */
-  struct V4l2FormatDescription {
+  struct V4L2FormatDescription {
     /**
      * @brief The FourCC pixel format code.
      *
@@ -53,16 +53,40 @@ namespace XCamera::Data::Drivers::V4L2 {
   };
 
   /**
+   * @brief Represents a V4L2 device hardware control (e.g., exposure, gain, focus).
+   *
+   * This structure holds information about a single V4L2 control, including
+   * its ID, name, type, value range, and current settings.
+   *
+   * V4L2 controls are used to adjust camera parameters such as:
+   * - Brightness, contrast, saturation, hue
+   * - Exposure time, gain, white balance
+   * - Focus, zoom, pan, tilt
+   * - Auto/manual mode switches
+   */
+  struct V4L2ControlDescription {
+    uint32_t id;                ///< V4L2 control identifier (e.g., V4L2_CID_BRIGHTNESS).
+    std::string name;           ///< Human-readable control name.
+    uint32_t type;              ///< Control type (V4L2_CTRL_TYPE_INTEGER, BOOLEAN, MENU, etc.).
+    int32_t minimum;            ///< Minimum valid value for the control.
+    int32_t maximum;            ///< Maximum valid value for the control.
+    int32_t step;               ///< Step size between valid values.
+    int32_t default_value;      ///< Default value of the control.
+    int32_t current_value;      ///< Current value of the control.
+    uint32_t flags;             ///< Control flags (read-only, disabled, etc.).
+  };
+
+  /**
    * @brief Driver class for interacting with V4L2 (Video4Linux2) devices.
    *
    * This class provides low-level operations for V4L2 device management,
    * including device opening/closing, capability queries, format enumeration,
-   * frame size enumeration, and frame interval enumeration.
+   * frame size enumeration, frame interval enumeration, and control operations.
    *
    * All methods are static to provide a stateless interface to the V4L2
    * subsystem, with file descriptors passed between operations as needed.
    */
-  class V4l2Driver {
+  class V4L2Driver {
     public:
       /**
        * @brief Status codes returned by V4L2 driver operations.
@@ -115,7 +139,7 @@ namespace XCamera::Data::Drivers::V4L2 {
        * @param deviceNode The system file path to the V4L2 device
        *                   (e.g., "/dev/video0").
        * @param formats Reference to a vector that will be populated with
-       *                V4l2FormatDescription objects for each supported format.
+       *                V4L2FormatDescription objects for each supported format.
        *
        * @return Status::Success on successful enumeration,
        *         Status::DeviceOpenFailed if the device cannot be opened,
@@ -123,7 +147,7 @@ namespace XCamera::Data::Drivers::V4L2 {
        */
       static Status EnumerateFormats(
         const std::string& deviceNode,
-        std::vector<V4l2FormatDescription>& formats
+        std::vector<V4L2FormatDescription>& formats
       );
 
       /**
@@ -165,6 +189,55 @@ namespace XCamera::Data::Drivers::V4L2 {
         uint32_t width,
         uint32_t height,
         std::vector<v4l2_frmivalenum>& intervals
+      );
+
+      /**
+       * @brief Gets the current value of a V4L2 control.
+       *
+       * This method retrieves the current value of the specified V4L2 control
+       * from the device.
+       *
+       * @param file_descriptor The open file descriptor for the V4L2 device.
+       * @param control_id The V4L2 control identifier (e.g., V4L2_CID_BRIGHTNESS).
+       * @param value Reference to an int32_t that will be set to the control's
+       *              current value.
+       *
+       * @return Status::Success on success, or an appropriate error status
+       *         if the query fails.
+       */
+      static Status GetControl(int file_descriptor, uint32_t control_id, int32_t& value);
+
+      /**
+       * @brief Sets the value of a V4L2 control.
+       *
+       * This method sets the specified V4L2 control to the given value.
+       *
+       * @param file_descriptor The open file descriptor for the V4L2 device.
+       * @param control_id The V4L2 control identifier (e.g., V4L2_CID_BRIGHTNESS).
+       * @param value The value to set for the control.
+       *
+       * @return Status::Success on success, or an appropriate error status
+       *         if the operation fails.
+       */
+      static Status SetControl(int file_descriptor, uint32_t control_id, int32_t value);
+
+      /**
+       * @brief Queries all supported controls for a V4L2 device.
+       *
+       * This method enumerates all V4L2 controls supported by the device,
+       * including their IDs, names, types, value ranges, and current values.
+       *
+       * @param deviceNode The system file path to the V4L2 device.
+       * @param controls Reference to a vector that will be populated with
+       *                 V4L2ControlDescription objects for each supported control.
+       *
+       * @return Status::Success on successful enumeration,
+       *         Status::DeviceOpenFailed if the device cannot be opened,
+       *         or Status::EnumerationFailed if control enumeration fails.
+       */
+      static Status QueryControls(
+        const std::string& deviceNode,
+        std::vector<V4L2ControlDescription>& controls
       );
   };
 } // namespace XCamera::Data::Drivers::V4L2

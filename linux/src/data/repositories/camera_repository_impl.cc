@@ -29,18 +29,18 @@ namespace XCamera::Data::Repositories {
     // Step 2: Query each device's capabilities using V4L2.
     for (const auto& dev : udev_devices) {
       // Open the V4L2 device.
-      int fd = Drivers::V4L2::V4l2Driver::Open(dev.node.c_str());
+      int fd = Drivers::V4L2::V4L2Driver::Open(dev.node.c_str());
       if (fd < 0) {
         continue;
       }
 
       // Query device capabilities.
       v4l2_capability cap;
-      Drivers::V4L2::V4l2Driver::Status cap_status =
-          Drivers::V4L2::V4l2Driver::GetCapabilities(fd, &cap);
-      Drivers::V4L2::V4l2Driver::Close(fd);
+      Drivers::V4L2::V4L2Driver::Status cap_status =
+          Drivers::V4L2::V4L2Driver::GetCapabilities(fd, &cap);
+      Drivers::V4L2::V4L2Driver::Close(fd);
 
-      if (cap_status != Drivers::V4L2::V4l2Driver::Status::Success) {
+      if (cap_status != Drivers::V4L2::V4L2Driver::Status::Success) {
         continue;
       }
 
@@ -96,9 +96,9 @@ namespace XCamera::Data::Repositories {
     std::vector<Domain::Entities::VideoFormat> result;
 
     // Enumerate all formats using the V4L2 driver.
-    std::vector<Drivers::V4L2::V4l2FormatDescription> v4l2_formats;
-    if (Drivers::V4L2::V4l2Driver::EnumerateFormats(deviceNode, v4l2_formats) !=
-        Drivers::V4L2::V4l2Driver::Status::Success) {
+    std::vector<Drivers::V4L2::V4L2FormatDescription> v4l2_formats;
+    if (Drivers::V4L2::V4L2Driver::EnumerateFormats(deviceNode, v4l2_formats) !=
+        Drivers::V4L2::V4L2Driver::Status::Success) {
       return result;
     }
 
@@ -133,7 +133,7 @@ namespace XCamera::Data::Repositories {
     std::vector<v4l2_frmsizeenum> sizes;
 
     // Delegate to the V4L2 driver for size enumeration.
-    Drivers::V4L2::V4l2Driver::EnumerateFrameSizes(
+    Drivers::V4L2::V4L2Driver::EnumerateFrameSizes(
       deviceNode,
       pixelFormat,
       sizes
@@ -163,7 +163,7 @@ namespace XCamera::Data::Repositories {
     std::vector<v4l2_frmivalenum> intervals;
 
     // Delegate to the V4L2 driver for interval enumeration.
-    Drivers::V4L2::V4l2Driver::EnumerateFrameIntervals(
+    Drivers::V4L2::V4L2Driver::EnumerateFrameIntervals(
       deviceNode,
       pixelFormat,
       width,
@@ -172,5 +172,64 @@ namespace XCamera::Data::Repositories {
     );
 
     return intervals;
+  }
+
+  /**
+   * @brief Queries the current value of a V4L2 device control.
+   *
+   * @param deviceNode The system file path to the camera device.
+   * @param controlId The V4L2 control identifier ID.
+   * @param value Reference to integer where the retrieved control value will be stored.
+   * @return True if query succeeded, false otherwise.
+   */
+  bool CameraRepositoryImpl::GetControl(const std::string& deviceNode, uint32_t controlId, int32_t& value) {
+    int fd = Drivers::V4L2::V4L2Driver::Open(deviceNode.c_str());
+    if (fd < 0) return false;
+    auto status = Drivers::V4L2::V4L2Driver::GetControl(fd, controlId, value);
+    Drivers::V4L2::V4L2Driver::Close(fd);
+    return status == Drivers::V4L2::V4L2Driver::Status::Success;
+  }
+
+  /**
+   * @brief Sets the value of a V4L2 device control.
+   *
+   * @param deviceNode The system file path to the camera device.
+   * @param controlId The V4L2 control identifier ID.
+   * @param value The value to apply to the control.
+   * @return True if update succeeded, false otherwise.
+   */
+  bool CameraRepositoryImpl::SetControl(const std::string& deviceNode, uint32_t controlId, int32_t value) {
+    int fd = Drivers::V4L2::V4L2Driver::Open(deviceNode.c_str());
+    if (fd < 0) return false;
+    auto status = Drivers::V4L2::V4L2Driver::SetControl(fd, controlId, value);
+    Drivers::V4L2::V4L2Driver::Close(fd);
+    return status == Drivers::V4L2::V4L2Driver::Status::Success;
+  }
+
+  /**
+   * @brief Enumerates all queryable user/camera controls supported by the device.
+   *
+   * @param deviceNode The system file path to the camera device.
+   * @return A vector of V4L2Control domain entities matching all supported controls.
+   */
+  std::vector<Domain::Entities::V4L2Control> CameraRepositoryImpl::QueryControls(const std::string& deviceNode) {
+    std::vector<Drivers::V4L2::V4L2ControlDescription> driver_controls;
+    Drivers::V4L2::V4L2Driver::QueryControls(deviceNode, driver_controls);
+
+    std::vector<Domain::Entities::V4L2Control> result;
+    for (const auto& ctrl : driver_controls) {
+      Domain::Entities::V4L2Control c;
+      c.id = ctrl.id;
+      c.name = ctrl.name;
+      c.type = ctrl.type;
+      c.minimum = ctrl.minimum;
+      c.maximum = ctrl.maximum;
+      c.step = ctrl.step;
+      c.default_value = ctrl.default_value;
+      c.current_value = ctrl.current_value;
+      c.flags = ctrl.flags;
+      result.push_back(c);
+    }
+    return result;
   }
 } // namespace XCamera::Data::Repositories

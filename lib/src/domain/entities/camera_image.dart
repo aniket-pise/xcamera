@@ -147,6 +147,20 @@ class CameraImage {
   /// typically have three planes (Y, U, V).
   final List<Plane> planes;
 
+  /// Hardware kernel monotonic timestamp in microseconds.
+  ///
+  /// This timestamp is captured from the kernel when the frame was
+  /// received, providing a precise time reference for the frame.
+  /// Useful for synchronization and performance tracking.
+  final int? monotonicTimestampUs;
+
+  /// Native C memory buffer pointer address for zero-copy FFI processing.
+  ///
+  /// This provides direct access to the underlying native buffer for
+  /// zero-copy processing with libraries like OpenCV or TFLite.
+  /// The address should be used with caution and proper memory management.
+  final int? nativeBufferAddress;
+
   /// Creates a [CameraImage] instance.
   ///
   /// Parameters:
@@ -154,26 +168,37 @@ class CameraImage {
   /// - [height]: The image height in pixels.
   /// - [format]: The image format description.
   /// - [planes]: The image planes containing pixel data.
+  /// - [monotonicTimestampUs]: Optional kernel timestamp in microseconds.
+  /// - [nativeBufferAddress]: Optional native buffer pointer address.
   const CameraImage({
     required this.width,
     required this.height,
     required this.format,
     required this.planes,
+    this.monotonicTimestampUs,
+    this.nativeBufferAddress,
   });
 
   /// Creates a [CameraImage] from a map received from the native side.
   ///
   /// This factory constructor parses the raw platform data structure
   /// and constructs a [CameraImage] instance with the appropriate
-  /// format and plane data.
+  /// format, plane data, and metadata.
   ///
   /// Parameters:
-  /// - [json]: The raw json containing image data from the platform.
+  /// - [json]: The raw map containing image data from the platform.
   ///
   /// Returns a [CameraImage] instance populated with the image data.
   factory CameraImage.fromJson(Map<dynamic, dynamic> json) {
+    // Extract image dimensions.
     final int width = json['width'] as int;
     final int height = json['height'] as int;
+
+    // Extract optional metadata.
+    final int? timestampUs = json['monotonicTimestampUs'] as int?;
+    final int? bufferAddress = json['nativeBufferAddress'] as int?;
+
+    // Parse the image planes from the map.
     final List<dynamic> planesList = json['planes'] as List<dynamic>;
     final List<Plane> planes = planesList.map((dynamic p) {
       final Map<dynamic, dynamic> planeMap = p as Map<dynamic, dynamic>;
@@ -191,6 +216,8 @@ class CameraImage {
       height: height,
       format: const ImageFormat(ImageFormatGroup.bgra8888, raw: 0x20),
       planes: planes,
+      monotonicTimestampUs: timestampUs,
+      nativeBufferAddress: bufferAddress,
     );
   }
 }

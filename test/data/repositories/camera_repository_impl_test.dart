@@ -140,6 +140,107 @@ class FakeCameraNativeDataSource implements CameraNativeDataSource {
     }
     return const Stream<Map<dynamic, dynamic>>.empty();
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> getSupportedControls(String node) async {
+    return (onCall?.call('getSupportedControls', {'node': node}) as List?)?.cast<Map<String, dynamic>>() ?? [];
+  }
+
+  @override
+  Future<bool> setControl({
+    required String node,
+    required int controlId,
+    required int value,
+  }) async {
+    return onCall?.call('setControl', {'node': node, 'controlId': controlId, 'value': value}) as bool? ?? true;
+  }
+
+  @override
+  Future<void> setRotationAndMirror({
+    required int textureId,
+    required int rotation,
+    required bool mirror,
+  }) async {
+    onCall?.call('setRotationAndMirror', {
+      'textureId': textureId,
+      'rotation': rotation,
+      'mirror': mirror,
+    });
+  }
+
+  @override
+  Stream<Map<String, dynamic>> get deviceEventsStream => const Stream<Map<String, dynamic>>.empty();
+
+  @override
+  Future<Map<String, dynamic>> getPerformanceMetrics(int textureId) async {
+    return <String, dynamic>{
+      'textureId': textureId,
+      'fps': 30.0,
+      'latencyMs': 5.0,
+      'bitrateKbps': 2000,
+      'droppedFrames': 0,
+      'frameWidth': 1280,
+      'frameHeight': 720,
+    };
+  }
+
+  @override
+  Future<String> savePreRollVideo({
+    required int textureId,
+    required String outputPath,
+    required int durationSeconds,
+  }) async {
+    return outputPath;
+  }
+
+  @override
+  Stream<Map<String, dynamic>> get motionEventsStream => const Stream<Map<String, dynamic>>.empty();
+
+  @override
+  Future<void> startMotionDetection({required int textureId, required int threshold}) async {}
+
+  @override
+  Future<void> stopMotionDetection({required int textureId}) async {}
+
+  @override
+  Future<bool> startVirtualCamera({required int textureId, required String deviceNode}) async => true;
+
+  @override
+  Future<void> stopVirtualCamera({required int textureId}) async {}
+
+  @override
+  Future<void> setWatermarkConfig({
+    required int textureId,
+    required String text,
+    required bool enableTimestamp,
+  }) async {}
+
+  @override
+  Future<void> setDigitalZoom({
+    required int textureId,
+    required double zoom,
+    required double panX,
+    required double panY,
+  }) async {}
+
+  @override
+  Future<void> setCameraAssistOverlays({
+    required int textureId,
+    required bool focusPeaking,
+    required bool zebraStripes,
+  }) async {}
+
+  @override
+  Future<void> setNightVision({required int textureId, required bool enable}) async {}
+
+  @override
+  Future<void> setChromaKey({required int textureId, required bool enable}) async {}
+
+  @override
+  Future<void> setFisheyeCorrection({required int textureId, required bool enable}) async {}
+
+  @override
+  Future<int> exportDmaBuf({required int textureId, required int bufferIndex}) async => 42;
 }
 
 void main() {

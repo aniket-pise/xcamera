@@ -5,8 +5,6 @@
 
 #include <flutter_linux/flutter_linux.h>
 
-#include "../../../include/xcamera/xcamera_plugin.h"
-
 /**
  * get_platform_version:
  *

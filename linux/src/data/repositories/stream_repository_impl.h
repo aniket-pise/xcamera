@@ -11,9 +11,22 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#include <queue>
+#include <condition_variable>
 #include <wels/codec_api.h>
 
-#include "../../../src/domain/repositories/stream_repository.h"
+#include "../../domain/repositories/stream_repository.h"
+#include "../drivers/v4l2/virtual_camera_sink.h"
+#include "../processors/assist/camera_assist_overlays.h"
+#include "../processors/effects/chroma_key_engine.h"
+#include "../processors/effects/clahe_enhancer.h"
+#include "../processors/geometry/digital_zoom_engine.h"
+#include "../processors/geometry/fisheye_corrector.h"
+#include "../processors/assist/motion_detector.h"
+#include "../processors/compositor/multi_cam_compositor.h"
+#include "../processors/compositor/osd_compositor.h"
+#include "../models/circular_mp4_buffer.h"
+#include "../encoders/hw_video_encoder.h"
 #include "../../../third_party/minimp4/minimp4.h"
 #include "../../../third_party/miniaudio/miniaudio.h"
 #include "../../../third_party/vo-aacenc/common/include/voAAC.h"
@@ -101,7 +114,13 @@ namespace XCamera::Data::Repositories {
        */
       void StartImageStream(
         int64_t textureId,
-        std::function<void(const uint8_t* bytes, uint32_t width, uint32_t height)> callback
+        std::function<void(
+          const uint8_t* bytes,
+          uint32_t width,
+          uint32_t height,
+          int64_t timestampUs,
+          uintptr_t nativeBufferAddress
+        )> callback
       ) override;
 
       /**
@@ -172,6 +191,131 @@ namespace XCamera::Data::Repositories {
        */
       void StopStreaming(int64_t textureId) override;
 
+      /**
+       * @brief Configures frame rotation and horizontal mirroring.
+       *
+       * @param textureId The target texture ID.
+       * @param rotation Rotation in degrees (0, 90, 180, or 270).
+       * @param mirror True to enable horizontal mirroring, false to disable.
+       */
+      void SetRotationAndMirror(int64_t textureId, int rotation, bool mirror) override;
+
+      /**
+       * @brief Retrieves performance statistics for the active stream.
+       *
+       * @param textureId The target texture ID.
+       * @param outFps Output pointer to copy current FPS value.
+       * @param outLatencyMs Output pointer to copy frame processing latency in ms.
+       * @param outDropped Output pointer to copy total dropped frames count.
+       * @return True if metrics were successfully read, false otherwise.
+       */
+      bool GetPerformanceMetrics(int64_t textureId, double* outFps, double* outLatencyMs, uint32_t* outDropped) override;
+
+      /**
+       * @brief Saves circular pre-roll video buffer to a specified output file path.
+       *
+       * @param textureId The target texture ID.
+       * @param outputPath Output path to save the pre-roll MP4 file.
+       * @param durationSeconds Duration of video to save in seconds.
+       * @return Path to the saved video file or empty string on failure.
+       */
+      std::string SavePreRollVideo(int64_t textureId, const std::string& outputPath, uint32_t durationSeconds) override;
+
+      /**
+       * @brief Starts real-time pixel differencing motion detection.
+       *
+       * @param textureId The target texture ID.
+       * @param threshold Sensitivity threshold between 1 and 255.
+       * @param callback Callback function invoked with the calculated motion score.
+       */
+      void StartMotionDetection(int64_t textureId, uint8_t threshold, std::function<void(double motionScore)> callback) override;
+
+      /**
+       * @brief Stops motion detection for the active stream.
+       *
+       * @param textureId The target texture ID.
+       */
+      void StopMotionDetection(int64_t textureId) override;
+
+      /**
+       * @brief Initializes and starts streaming frame data to a V4L2 loopback virtual camera sink.
+       *
+       * @param textureId The target texture ID.
+       * @param deviceNode The file path of the V4L2 loopback sink node (e.g. "/dev/video2").
+       * @return True if virtual camera started successfully, false otherwise.
+       */
+      bool StartVirtualCamera(int64_t textureId, const std::string& deviceNode) override;
+
+      /**
+       * @brief Stops virtual camera sink streaming.
+       *
+       * @param textureId The target texture ID.
+       */
+      void StopVirtualCamera(int64_t textureId) override;
+
+      /**
+       * @brief Sets watermark configuration parameters.
+       *
+       * @param textureId The target texture ID.
+       * @param text Text to display as a watermark overlay.
+       * @param enableTimestamp True to burn timestamp, false to disable.
+       */
+      void SetWatermarkConfig(int64_t textureId, const std::string& text, bool enableTimestamp) override;
+
+      /**
+       * @brief Configures digital zoom level and pan offsets.
+       *
+       * @param textureId The target texture ID.
+       * @param zoom Zoom multiplier level (1.0x to 8.0x).
+       * @param panX Horizontal pan offset from -1.0 to 1.0.
+       * @param panY Vertical pan offset from -1.0 to 1.0.
+       */
+      void SetDigitalZoom(int64_t textureId, double zoom, double panX, double panY) override;
+
+      /**
+       * @brief Configures real-time camera assist overlays (Focus Peaking / Zebra Stripes).
+       *
+       * @param textureId The target texture ID.
+       * @param focusPeaking True to draw focus peaking cyan outlines.
+       * @param zebraStripes True to overlay moving diagonal stripes on overexposed pixels.
+       */
+      void SetCameraAssistOverlays(int64_t textureId, bool focusPeaking, bool zebraStripes) override;
+
+      /**
+       * @brief Configures night-vision contrast enhancement filter.
+       *
+       * @param textureId The target texture ID.
+       * @param enable True to activate ClaheEnhancer night vision, false to deactivate.
+       */
+      void SetNightVision(int64_t textureId, bool enable) override;
+
+      /**
+       * @brief Configures chroma key green screen background removal filter.
+       *
+       * @param textureId The target texture ID.
+       * @param enable True to replace green pixels with transparency, false to disable.
+       */
+      void SetChromaKey(int64_t textureId, bool enable) override;
+
+      /**
+       * @brief Configures radial barrel distortion correction.
+       *
+       * @param textureId The target texture ID.
+       * @param enable True to undistort wide angle lens barrel curved lines, false to disable.
+       */
+      void SetFisheyeCorrection(int64_t textureId, bool enable) override;
+
+
+
+      /**
+       * @brief Exports V4L2 buffer file descriptor (DMA-BUF) for external zero-copy sharing.
+       *
+       * @param textureId The target texture ID.
+       * @param bufferIndex V4L2 queue index of the buffer to export.
+       * @return Exported file descriptor >= 0, or -1 on failure.
+       */
+      int ExportDmaBuf(int64_t textureId, uint32_t bufferIndex) override;
+
     private:
       /**
        * @brief Callback function for miniaudio audio capture.
@@ -227,19 +371,68 @@ namespace XCamera::Data::Repositories {
          */
         std::atomic<bool> is_preview_paused;         ///< Preview paused flag.
 
+        // Rotation and Mirroring
+        int rotation;                                ///< Frame rotation (0, 90, 180, 270 degrees).
+        bool mirror;                                 ///< Horizontal mirror flag.
+        std::vector<uint8_t> rotated_abgr_buffer;    ///< Buffer for rotated/mirrored frames.
+
         // Recording State
         std::mutex record_mutex;                     ///< Mutex for recording operations.
         std::string record_file_path;                ///< Output file path for recording.
         std::atomic<bool> is_recording;              ///< Recording state flag.
         std::atomic<bool> is_recording_paused;       ///< Recording paused flag.
         bool audio_enabled;                          ///< Flag indicating if audio is enabled for this recording.
-        ISVCEncoder* encoder;                        ///< OpenH264 video encoder.
+        std::unique_ptr<XCamera::Data::Encoders::HwVideoEncoder> video_encoder; ///< Video encoder (Hardware or Software fallback).
         MP4E_mux_t* mp4_mux;                         ///< MP4 muxer context.
         mp4_h26x_writer_t mp4_writer;                ///< MP4 writer for H.26x streams.
         FILE* mp4_file;                              ///< Output file handle.
         uint32_t frame_index;                        ///< Current frame index.
+        bool checked_sps;                            ///< Flag indicating if SPS header was validated.
         int64_t start_time_ms;                       ///< Recording start timestamp.
         int64_t last_frame_time_ms;                  ///< Simple timestamp of last frame.
+        
+        // Background Thread Video Recording Queue
+        std::thread record_thread;                   ///< Background thread for video encoding.
+        std::atomic<bool> record_thread_running;     ///< Thread running state flag.
+        std::queue<std::vector<uint8_t>> record_queue; ///< Queue of raw ABGR frames.
+        std::mutex record_queue_mutex;               ///< Mutex for frame queue protection.
+        std::condition_variable record_queue_cv;     ///< Condition variable for new frames.
+
+        // Performance metrics
+        std::atomic<double> current_fps{0.0};              ///< Calculated real-time frame rate.
+        std::atomic<double> current_latency_ms{0.0};       ///< Latency of frame processing in milliseconds.
+        std::atomic<uint32_t> dropped_frames_count{0};     ///< Total count of dropped frames.
+        int64_t last_fps_calc_time_ms{0};                  ///< Last timestamp when FPS was calculated.
+        uint32_t fps_frame_count{0};                       ///< Frame count within current FPS calculation interval.
+
+        // Phase 3 Pre-Roll Ring Buffer
+        XCamera::Data::Models::CircularMp4Buffer pre_roll_buffer{30}; ///< Circular buffer storing pre-roll video packets.
+
+        // Active feature state tracking for DMA-BUF bypass decision
+        std::atomic<bool> is_motion_detection_active{false};    ///< Motion detection activation flag.
+        std::atomic<bool> is_image_streaming_active{false};     ///< Image streaming callback activation flag.
+        std::atomic<bool> is_night_vision_active{false};        ///< Night vision contrast filter activation flag.
+        std::atomic<bool> is_chroma_key_active{false};          ///< Chroma key background filter activation flag.
+        std::atomic<bool> is_fisheye_correction_active{false};  ///< Fisheye distortion correction filter activation flag.
+        std::atomic<bool> is_focus_peaking_active{false};       ///< Focus peaking assist filter activation flag.
+        std::atomic<bool> is_zebra_stripes_active{false};       ///< Zebra stripes assist filter activation flag.
+        std::atomic<bool> is_osd_timestamp_active{true};        ///< Timestamp OSD burn filter activation flag.
+        std::atomic<double> zoom_level{1.0};                    ///< Active digital zoom multiplier value.
+        std::atomic<int> compositor_layout{0};                  ///< Active multi-camera layout mode.
+
+        // Phase 4 Motion Detector & Virtual Camera Sink
+        XCamera::Data::Processors::Assist::MotionDetector motion_detector{25};  ///< Motion detector engine.
+        XCamera::Data::Drivers::V4L2::VirtualCameraSink virtual_sink;           ///< V4L2 virtual loopback sink.
+        std::function<void(double motionScore)> motion_callback;                ///< Callback invoked when motion is detected.
+
+        // Phase 5.1, 5.2, 5.3 Processors
+        XCamera::Data::Processors::Compositor::OsdCompositor osd_compositor;            ///< OsdCompositor instance.
+        XCamera::Data::Processors::Geometry::DigitalZoomEngine zoom_engine;             ///< DigitalZoomEngine instance.
+        XCamera::Data::Processors::Assist::CameraAssistOverlays assist_overlays;        ///< CameraAssistOverlays instance.
+        XCamera::Data::Processors::Effects::ClaheEnhancer clahe_enhancer;               ///< ClaheEnhancer instance.
+        XCamera::Data::Processors::Effects::ChromaKeyEngine chroma_key_engine;          ///< ChromaKeyEngine instance.
+        XCamera::Data::Processors::Geometry::FisheyeCorrector fisheye_corrector;        ///< FisheyeCorrector instance.
+        XCamera::Data::Processors::Compositor::MultiCamCompositor multi_cam_compositor; ///< MultiCamCompositor instance.
 
         /**
          * @brief Miniaudio capture device for recording audio.
@@ -310,7 +503,13 @@ namespace XCamera::Data::Repositories {
          * Set this callback using StartImageStream and clear it with
          * StopImageStream.
          */
-        std::function<void(const uint8_t* bytes, uint32_t width, uint32_t height)> image_stream_callback;
+        std::function<void(
+          const uint8_t* bytes,
+          uint32_t width,
+          uint32_t height,
+          int64_t timestampUs,
+          uintptr_t nativeBufferAddress
+        )> image_stream_callback;
 
         /**
          * @brief Constructor initializes the active stream state.
@@ -329,6 +528,14 @@ namespace XCamera::Data::Repositories {
          * the texture with new frame data.
          */
         void CaptureLoop();
+
+        /**
+         * @brief Background thread video recording loop.
+         *
+         * Continuously dequeues captured video frames, encodes them to H.264
+         * using the active hardware or software encoder, and writes them to the MP4 file.
+         */
+        void RecordLoop();
       };
 
       std::unordered_map<int64_t, std::unique_ptr<ActiveStream>> active_streams_; ///< Map of active streams by texture ID.

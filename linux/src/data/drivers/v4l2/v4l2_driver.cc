@@ -14,7 +14,7 @@ namespace XCamera::Data::Drivers::V4L2 {
    * @param device_node The system file path to the V4L2 device.
    * @return A file descriptor on success, -1 on failure.
    */
-  int V4l2Driver::Open(const char* device_node) {
+  int V4L2Driver::Open(const char* device_node) {
     return ::open(device_node, O_RDWR | O_NONBLOCK);
   }
 
@@ -24,7 +24,7 @@ namespace XCamera::Data::Drivers::V4L2 {
    * @param file_descriptor The file descriptor to close.
    * @return 0 on success, -1 on failure.
    */
-  int V4l2Driver::Close(int file_descriptor) {
+  int V4L2Driver::Close(int file_descriptor) {
     return ::close(file_descriptor);
   }
 
@@ -35,7 +35,7 @@ namespace XCamera::Data::Drivers::V4L2 {
    * @param capability Pointer to a v4l2_capability structure to fill.
    * @return Status::Success on success, or an appropriate error status.
    */
-  V4l2Driver::Status V4l2Driver::GetCapabilities(
+  V4L2Driver::Status V4L2Driver::GetCapabilities(
     int file_descriptor,
     v4l2_capability* capability
   ) {
@@ -65,9 +65,9 @@ namespace XCamera::Data::Drivers::V4L2 {
    * @param formats Reference to a vector to populate with format descriptions.
    * @return Status::Success on success, or an appropriate error status.
    */
-  V4l2Driver::Status V4l2Driver::EnumerateFormats(
+  V4L2Driver::Status V4L2Driver::EnumerateFormats(
     const std::string& deviceNode,
-    std::vector<V4l2FormatDescription>& formats
+    std::vector<V4L2FormatDescription>& formats
   ) {
     // Open the V4L2 device.
     int fd = Open(deviceNode.c_str());
@@ -145,12 +145,11 @@ namespace XCamera::Data::Drivers::V4L2 {
               }
               break;
             }
-
             frmival.index++;
           }
 
           // Create and store the format description.
-          V4l2FormatDescription format_desc;
+          V4L2FormatDescription format_desc;
           format_desc.pixel_format = pixel_format;
           format_desc.pixel_format_name = name;
           format_desc.width = width;
@@ -165,7 +164,7 @@ namespace XCamera::Data::Drivers::V4L2 {
           uint32_t max_h = frmsize.stepwise.max_height;
 
           // Add the minimum size with default FPS.
-          V4l2FormatDescription format_desc_min;
+          V4L2FormatDescription format_desc_min;
           format_desc_min.pixel_format = pixel_format;
           format_desc_min.pixel_format_name = name;
           format_desc_min.width = min_w;
@@ -174,7 +173,7 @@ namespace XCamera::Data::Drivers::V4L2 {
           formats.push_back(format_desc_min);
 
           // Add the maximum size with default FPS.
-          V4l2FormatDescription format_desc_max;
+          V4L2FormatDescription format_desc_max;
           format_desc_max.pixel_format = pixel_format;
           format_desc_max.pixel_format_name = name;
           format_desc_max.width = max_w;
@@ -183,10 +182,8 @@ namespace XCamera::Data::Drivers::V4L2 {
           formats.push_back(format_desc_max);
           break;
         }
-
         frmsize.index++;
       }
-
       fmtdesc.index++;
     }
 
@@ -202,7 +199,7 @@ namespace XCamera::Data::Drivers::V4L2 {
    * @param sizes Reference to a vector to populate with frame size entries.
    * @return Status::Success on success, or an appropriate error status.
    */
-  V4l2Driver::Status V4l2Driver::EnumerateFrameSizes(
+  V4L2Driver::Status V4L2Driver::EnumerateFrameSizes(
     const std::string& deviceNode,
     uint32_t pixelFormat,
     std::vector<v4l2_frmsizeenum>& sizes
@@ -238,7 +235,7 @@ namespace XCamera::Data::Drivers::V4L2 {
    * @param intervals Reference to a vector to populate with frame interval entries.
    * @return Status::Success on success, or an appropriate error status.
    */
-  V4l2Driver::Status V4l2Driver::EnumerateFrameIntervals(
+  V4L2Driver::Status V4L2Driver::EnumerateFrameIntervals(
     const std::string& deviceNode,
     uint32_t pixelFormat,
     uint32_t width,
@@ -261,6 +258,182 @@ namespace XCamera::Data::Drivers::V4L2 {
     while (ioctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &frmival) >= 0) {
       intervals.push_back(frmival);
       frmival.index++;
+    }
+
+    Close(fd);
+    return Status::Success;
+  }
+
+  /**
+   * @brief Gets the current value of a V4L2 control.
+   *
+   * This method retrieves the current value of the specified V4L2 control
+   * from the device using the VIDIOC_G_CTRL ioctl.
+   *
+   * @param file_descriptor The open file descriptor for the V4L2 device.
+   * @param control_id The V4L2 control identifier (e.g., V4L2_CID_BRIGHTNESS).
+   * @param value Reference to an int32_t that will be set to the control's
+   *              current value.
+   *
+   * @return Status::Success on success, Status::InvalidArguments if the
+   *         file descriptor is invalid, or Status::EnumerationFailed
+   *         if the control query fails.
+   */
+  V4L2Driver::Status V4L2Driver::GetControl(
+    int file_descriptor,
+    uint32_t control_id,
+    int32_t& value
+  ) {
+    // Validate the file descriptor.
+    if (file_descriptor < 0) {
+      return Status::InvalidArguments;
+    }
+
+    // Prepare the control structure.
+    struct v4l2_control ctrl;
+    std::memset(&ctrl, 0, sizeof(ctrl));
+    ctrl.id = control_id;
+
+    // Get the control value using the VIDIOC_G_CTRL ioctl.
+    if (ioctl(file_descriptor, VIDIOC_G_CTRL, &ctrl) < 0) {
+      return Status::EnumerationFailed;
+    }
+
+    value = ctrl.value;
+    return Status::Success;
+  }
+
+  /**
+   * @brief Sets the value of a V4L2 control.
+   *
+   * This method sets the specified V4L2 control to the given value using
+   * the VIDIOC_S_CTRL ioctl.
+   *
+   * @param file_descriptor The open file descriptor for the V4L2 device.
+   * @param control_id The V4L2 control identifier (e.g., V4L2_CID_BRIGHTNESS).
+   * @param value The value to set for the control.
+   *
+   * @return Status::Success on success, Status::InvalidArguments if the
+   *         file descriptor is invalid, or Status::EnumerationFailed
+   *         if the control set operation fails.
+   */
+  V4L2Driver::Status V4L2Driver::SetControl(
+    int file_descriptor,
+    uint32_t control_id,
+    int32_t value
+  ) {
+    // Validate the file descriptor.
+    if (file_descriptor < 0) {
+      return Status::InvalidArguments;
+    }
+
+    // Prepare the control structure.
+    struct v4l2_control ctrl;
+    std::memset(&ctrl, 0, sizeof(ctrl));
+    ctrl.id = control_id;
+    ctrl.value = value;
+
+    // Set the control value using the VIDIOC_S_CTRL ioctl.
+    if (ioctl(file_descriptor, VIDIOC_S_CTRL, &ctrl) < 0) {
+      return Status::EnumerationFailed;
+    }
+
+    return Status::Success;
+  }
+
+  /**
+   * @brief Queries all supported controls for a V4L2 device.
+   *
+   * This method enumerates all V4L2 controls supported by the device,
+   * including their IDs, names, types, value ranges, and current values.
+   *
+   * The method queries two control ranges:
+   * - Standard V4L2 base controls (V4L2_CID_BASE to V4L2_CID_LASTP1)
+   * - Extended camera class controls (V4L2_CID_CAMERA_CLASS_BASE)
+   *
+   * @param deviceNode The system file path to the V4L2 device.
+   * @param controls Reference to a vector that will be populated with
+   *                 V4L2ControlDescription objects for each supported control.
+   *
+   * @return Status::Success on successful enumeration,
+   *         Status::DeviceOpenFailed if the device cannot be opened,
+   *         or Status::EnumerationFailed if control enumeration fails.
+   */
+  V4L2Driver::Status V4L2Driver::QueryControls(
+    const std::string& deviceNode,
+    std::vector<V4L2ControlDescription>& controls
+  ) {
+    // Open the V4L2 device.
+    int fd = Open(deviceNode.c_str());
+    if (fd < 0) {
+      return Status::DeviceOpenFailed;
+    }
+
+    struct v4l2_queryctrl queryctrl;
+    std::memset(&queryctrl, 0, sizeof(queryctrl));
+
+    // Enumerate standard V4L2 base control IDs.
+    for (queryctrl.id = V4L2_CID_BASE; queryctrl.id < V4L2_CID_LASTP1; queryctrl.id++) {
+      if (ioctl(fd, VIDIOC_QUERYCTRL, &queryctrl) == 0) {
+        // Skip disabled controls.
+        if (queryctrl.flags & V4L2_CTRL_FLAG_DISABLED) {
+          continue;
+        }
+
+        // Build the control description.
+        V4L2ControlDescription desc;
+        desc.id = queryctrl.id;
+        desc.name = reinterpret_cast<const char*>(queryctrl.name);
+        desc.type = queryctrl.type;
+        desc.minimum = queryctrl.minimum;
+        desc.maximum = queryctrl.maximum;
+        desc.step = queryctrl.step;
+        desc.default_value = queryctrl.default_value;
+        desc.flags = queryctrl.flags;
+
+        // Retrieve the current value of the control.
+        int32_t current_val = 0;
+        if (GetControl(fd, queryctrl.id, current_val) == Status::Success) {
+          desc.current_value = current_val;
+        } else {
+          desc.current_value = queryctrl.default_value;
+        }
+
+        controls.push_back(desc);
+      }
+    }
+
+    // Enumerate extended camera class controls.
+    for (queryctrl.id = V4L2_CID_CAMERA_CLASS_BASE;
+         queryctrl.id < V4L2_CID_CAMERA_CLASS_BASE + 100;
+         queryctrl.id++) {
+      if (ioctl(fd, VIDIOC_QUERYCTRL, &queryctrl) == 0) {
+        // Skip disabled controls.
+        if (queryctrl.flags & V4L2_CTRL_FLAG_DISABLED) {
+          continue;
+        }
+
+        // Build the control description.
+        V4L2ControlDescription desc;
+        desc.id = queryctrl.id;
+        desc.name = reinterpret_cast<const char*>(queryctrl.name);
+        desc.type = queryctrl.type;
+        desc.minimum = queryctrl.minimum;
+        desc.maximum = queryctrl.maximum;
+        desc.step = queryctrl.step;
+        desc.default_value = queryctrl.default_value;
+        desc.flags = queryctrl.flags;
+
+        // Retrieve the current value of the control.
+        int32_t current_val = 0;
+        if (GetControl(fd, queryctrl.id, current_val) == Status::Success) {
+          desc.current_value = current_val;
+        } else {
+          desc.current_value = queryctrl.default_value;
+        }
+
+        controls.push_back(desc);
+      }
     }
 
     Close(fd);

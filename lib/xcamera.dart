@@ -6,6 +6,10 @@ import 'src/application/use_cases/get_available_cameras_use_case.dart';
 
 export 'src/domain/entities/camera_description.dart';
 export 'src/domain/entities/camera_image.dart';
+export 'src/domain/entities/v4l2_control.dart';
+export 'src/domain/entities/device_connection.dart';
+export 'src/domain/entities/motion_snapshot.dart';
+export 'src/domain/entities/performance_metrics.dart';
 export 'src/domain/value_objects/device_capability.dart';
 export 'src/domain/value_objects/video_format.dart';
 export 'src/domain/value_objects/frame_size.dart';
