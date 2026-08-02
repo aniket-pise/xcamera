@@ -11,7 +11,7 @@ void main() {
   testWidgets('Camera controls integration test', (WidgetTester tester) async {
     debugPrint('Querying available cameras on host system...');
     final List<CameraDescription> cameras = await availableCameras();
-    
+
     if (cameras.isEmpty) {
       debugPrint('No cameras found on host system. Skipping integration test.');
       return;
@@ -19,7 +19,7 @@ void main() {
 
     final camera = cameras.first;
     debugPrint('Using camera: ${camera.name} (${camera.node})');
-    
+
     final controller = CameraController(camera, ResolutionPreset.medium);
     await controller.initialize();
     expect(controller.value.isInitialized, isTrue);

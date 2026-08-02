@@ -11,7 +11,7 @@ void main() {
   testWidgets('Camera streaming and IP client loopback integration test', (WidgetTester tester) async {
     debugPrint('Querying available cameras on host system...');
     final List<CameraDescription> cameras = await availableCameras();
-    
+
     if (cameras.isEmpty) {
       debugPrint('No cameras found on host system. Skipping streaming integration test.');
       return;
@@ -19,7 +19,7 @@ void main() {
 
     final camera = cameras.first;
     debugPrint('Using camera: ${camera.name} (${camera.node})');
-    
+
     // Step 1: Initialize local camera controller.
     final localController = CameraController(camera, ResolutionPreset.medium);
     await localController.initialize();
@@ -49,7 +49,7 @@ void main() {
     final ipRtspUrl = 'rtsp://127.0.0.1:$rtspPort$rtspPath';
     debugPrint('Connecting IP Camera client to RTSP stream: $ipRtspUrl...');
     final ipController = CameraController.ipCamera(ipRtspUrl);
-    
+
     await ipController.initialize();
     expect(ipController.value.isInitialized, isTrue);
 
@@ -76,7 +76,7 @@ void main() {
     // Step 8: Clean up local camera controller.
     debugPrint('Disposing local camera controller...');
     await localController.dispose();
-    
+
     debugPrint('Streaming integration test completed successfully!');
   });
 }

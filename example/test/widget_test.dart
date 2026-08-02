@@ -47,8 +47,8 @@ void main() {
               'pixelFormatName': 'Motion-JPEG',
               'width': 640,
               'height': 480,
-              'fps': [30.0, 15.0]
-            }
+              'fps': [30.0, 15.0],
+            },
           ];
         case 'startStreaming':
         case 'dispose':
