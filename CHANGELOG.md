@@ -1,3 +1,12 @@
+## 0.1.0
+
+* Added local H.264 RTSP Stream Server and HTTP MJPEG Server outputs.
+* Added IP Camera Client support (`CameraController.ipCamera(url)`) for connecting to remote network streams.
+* Added dedicated example applications demonstrating camera hardware controls and local/IP streaming features.
+* Fixed server thread deadlocks during shutdown by replacing blocking accept calls with select timeouts.
+* Fixed OpenH264 spatial layer crash by configuring baseline profile parameters.
+* Added comprehensive unit test suites for RTSP and HTTP server use cases.
+
 ## 0.0.3
 
 * Added hardware V4L2 device controls (brightness, contrast, focus, exposure, gain, white balance, anti-flicker).

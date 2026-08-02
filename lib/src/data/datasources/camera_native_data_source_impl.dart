@@ -419,4 +419,36 @@ class CameraNativeDataSourceImpl implements CameraNativeDataSource {
     });
     return fd ?? -1;
   }
+
+  @override
+  Future<void> startRtspServer(int textureId, int port, String path) async {
+    await _methodChannel.invokeMethod<void>('startRtspServer', {
+      'textureId': textureId,
+      'port': port,
+      'path': path,
+    });
+  }
+
+  @override
+  Future<void> stopRtspServer(int textureId) async {
+    await _methodChannel.invokeMethod<void>('stopRtspServer', {
+      'textureId': textureId,
+    });
+  }
+
+  @override
+  Future<void> startHttpMjpegServer(int textureId, int port, String path) async {
+    await _methodChannel.invokeMethod<void>('startHttpMjpegServer', {
+      'textureId': textureId,
+      'port': port,
+      'path': path,
+    });
+  }
+
+  @override
+  Future<void> stopHttpMjpegServer(int textureId) async {
+    await _methodChannel.invokeMethod<void>('stopHttpMjpegServer', {
+      'textureId': textureId,
+    });
+  }
 }

@@ -303,18 +303,23 @@ namespace XCamera::Data::Repositories {
        * @param textureId The target texture ID.
        * @param enable True to undistort wide angle lens barrel curved lines, false to disable.
        */
-      void SetFisheyeCorrection(int64_t textureId, bool enable) override;
+       void SetFisheyeCorrection(int64_t textureId, bool enable) override;
+       void SetCompositorLayout(int64_t textureId, int layoutMode) override;
+ 
+       bool StartRtspServer(int64_t textureId, int port, const std::string& path) override;
+       void StopRtspServer(int64_t textureId) override;
+       bool StartHttpMjpegServer(int64_t textureId, int port, const std::string& path) override;
+       void StopHttpMjpegServer(int64_t textureId) override;
 
+       /**
+        * @brief Exports V4L2 buffer file descriptor (DMA-BUF) for external zero-copy sharing.
+        *
+        * @param textureId The target texture ID.
+        * @param bufferIndex V4L2 queue index of the buffer to export.
+        * @return Exported file descriptor >= 0, or -1 on failure.
+        */
+       int ExportDmaBuf(int64_t textureId, uint32_t bufferIndex) override;
 
-
-      /**
-       * @brief Exports V4L2 buffer file descriptor (DMA-BUF) for external zero-copy sharing.
-       *
-       * @param textureId The target texture ID.
-       * @param bufferIndex V4L2 queue index of the buffer to export.
-       * @return Exported file descriptor >= 0, or -1 on failure.
-       */
-      int ExportDmaBuf(int64_t textureId, uint32_t bufferIndex) override;
 
     private:
       /**
@@ -536,7 +541,38 @@ namespace XCamera::Data::Repositories {
          * using the active hardware or software encoder, and writes them to the MP4 file.
          */
         void RecordLoop();
+
+        // Network Server / Client additions
+        std::atomic<bool> http_server_running{false};
+        int http_server_port{0};
+        std::string http_server_path;
+        int http_listen_fd{-1};
+        std::thread http_server_thread;
+        std::vector<int> http_client_sockets;
+        std::mutex http_clients_mutex;
+
+        std::atomic<bool> rtsp_server_running{false};
+        int rtsp_server_port{0};
+        std::string rtsp_server_path;
+        int rtsp_listen_fd{-1};
+        std::thread rtsp_server_thread;
+        std::vector<int> rtsp_client_sockets;
+        std::mutex rtsp_clients_mutex;
+
+        uint16_t rtsp_rtp_seq{0};
+        uint32_t rtsp_rtp_ts{0};
+        uint32_t rtsp_ssrc{0x12345678};
+
+        bool is_ip_camera{false};
+        std::string ip_camera_url;
+
+        void HttpMjpegServerLoop();
+        void RtspServerLoop();
+        void IpCameraClientLoop();
+        void SendH264NalusRtp(const std::vector<uint8_t>& nalu_data);
+        void SendNaluRtp(const uint8_t* nalu, size_t size);
       };
+
 
       std::unordered_map<int64_t, std::unique_ptr<ActiveStream>> active_streams_; ///< Map of active streams by texture ID.
       std::mutex streams_mutex_;                                                  ///< Mutex for thread-safe stream access.

@@ -246,7 +246,11 @@ namespace XCamera::Domain::Repositories {
        * @param rotation Rotation angle in degrees (0, 90, 180, 270).
        * @param mirror Whether to mirror the image horizontally.
        */
-      virtual void SetRotationAndMirror(int64_t textureId, int rotation, bool mirror) = 0;
+      virtual void SetRotationAndMirror(
+        int64_t textureId,
+        int rotation,
+        bool mirror
+      ) = 0;
 
       /**
        * @brief Retrieves performance metrics for the video stream.
@@ -311,7 +315,10 @@ namespace XCamera::Domain::Repositories {
        *
        * @return true if the virtual camera was started successfully, false otherwise.
        */
-      virtual bool StartVirtualCamera(int64_t textureId, const std::string& deviceNode) = 0;
+      virtual bool StartVirtualCamera(
+        int64_t textureId,
+        const std::string& deviceNode
+      ) = 0;
 
       /**
        * @brief Stops streaming to the virtual camera device.
@@ -385,7 +392,13 @@ namespace XCamera::Domain::Repositories {
        */
       virtual void SetFisheyeCorrection(int64_t textureId, bool enable) = 0;
 
-
+      /**
+       * @brief Sets the compositor layout mode.
+       *
+       * @param textureId The target texture ID.
+       * @param layoutMode The layout mode identifier.
+       */
+      virtual void SetCompositorLayout(int64_t textureId, int layoutMode) = 0;
 
       /**
        * @brief Exports a V4L2 buffer as a DMA-BUF file descriptor.
@@ -396,6 +409,76 @@ namespace XCamera::Domain::Repositories {
        * @return A valid DMA-BUF file descriptor on success, -1 on failure.
        */
       virtual int ExportDmaBuf(int64_t textureId, uint32_t bufferIndex) = 0;
+
+      /**
+       * @brief Starts the built-in RTSP server on the given port and path.
+       *
+       * This method launches a built-in RTSP (Real-Time Streaming Protocol)
+       * server that streams the camera feed to network clients. The server
+       * handles multiple client connections concurrently.
+       *
+       * @param textureId The target texture ID to stream.
+       * @param port The port number for the RTSP server (typically 554 or 8554).
+       * @param path The RTSP stream path (e.g., "/live").
+       *
+       * @return true if the server started successfully, false otherwise.
+       *
+       * @throws CameraException if the server fails to start due to port
+       *         conflicts or resource allocation errors.
+       */
+      virtual bool StartRtspServer(
+        int64_t textureId,
+        int port,
+        const std::string& path
+      ) = 0;
+
+      /**
+       * @brief Stops the built-in RTSP server.
+       *
+       * This method shuts down the active RTSP server for the specified
+       * texture ID. All active client connections are terminated gracefully.
+       *
+       * @param textureId The target texture ID whose RTSP server to stop.
+       *
+       * @throws CameraException if the server fails to stop due to
+       *         system-level errors.
+       */
+      virtual void StopRtspServer(int64_t textureId) = 0;
+
+      /**
+       * @brief Starts the built-in HTTP MJPEG server on the given port and path.
+       *
+       * This method launches a built-in HTTP server that streams the camera
+       * feed as MJPEG (Motion JPEG) to web browser clients. MJPEG streaming
+       * is widely supported by browsers and ideal for web-based viewing.
+       *
+       * @param textureId The target texture ID to stream.
+       * @param port The port number for the HTTP server (typically 8080).
+       * @param path The HTTP endpoint path (e.g., "/stream").
+       *
+       * @return true if the server started successfully, false otherwise.
+       *
+       * @throws CameraException if the server fails to start due to port
+       *         conflicts or resource allocation errors.
+       */
+      virtual bool StartHttpMjpegServer(
+        int64_t textureId,
+        int port,
+        const std::string& path
+      ) = 0;
+
+      /**
+       * @brief Stops the built-in HTTP MJPEG server.
+       *
+       * This method shuts down the active HTTP MJPEG server for the specified
+       * texture ID. All active client connections are terminated gracefully.
+       *
+       * @param textureId The target texture ID whose MJPEG server to stop.
+       *
+       * @throws CameraException if the server fails to stop due to
+       *         system-level errors.
+       */
+      virtual void StopHttpMjpegServer(int64_t textureId) = 0;
   };
 } // namespace XCamera::Domain::Repositories
 

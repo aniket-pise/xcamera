@@ -1,6 +1,7 @@
 // test/application/use_cases/fake_camera_repository.dart
 
 import 'dart:ui';
+
 import 'package:xcamera/xcamera.dart';
 
 const camera = CameraDescription(
@@ -317,5 +318,33 @@ class FakeCameraRepository implements CameraRepository {
             })
             as int? ??
         42;
+  }
+
+  @override
+  Future<void> startRtspServer({required int textureId, required int port, required String path}) async {
+    onCall?.call('startRtspServer', {
+      'textureId': textureId,
+      'port': port,
+      'path': path,
+    });
+  }
+
+  @override
+  Future<void> stopRtspServer({required int textureId}) async {
+    onCall?.call('stopRtspServer', {'textureId': textureId});
+  }
+
+  @override
+  Future<void> startHttpMjpegServer({required int textureId, required int port, required String path}) async {
+    onCall?.call('startHttpMjpegServer', {
+      'textureId': textureId,
+      'port': port,
+      'path': path,
+    });
+  }
+
+  @override
+  Future<void> stopHttpMjpegServer({required int textureId}) async {
+    onCall?.call('stopHttpMjpegServer', {'textureId': textureId});
   }
 }

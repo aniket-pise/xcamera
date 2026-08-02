@@ -1,3 +1,5 @@
+// lib/src/presentation/controller/camera_controller.dart
+
 import 'dart:async';
 
 import 'package:cross_file/cross_file.dart';
@@ -36,6 +38,10 @@ import '../../application/use_cases/set_night_vision_use_case.dart';
 import '../../application/use_cases/set_chroma_key_use_case.dart';
 import '../../application/use_cases/set_fisheye_correction_use_case.dart';
 import '../../application/use_cases/export_dma_buf_use_case.dart';
+import '../../application/use_cases/start_rtsp_server_use_case.dart';
+import '../../application/use_cases/stop_rtsp_server_use_case.dart';
+import '../../application/use_cases/start_http_mjpeg_server_use_case.dart';
+import '../../application/use_cases/stop_http_mjpeg_server_use_case.dart';
 import '../../core/di/service_locator.dart';
 import '../../core/errors/camera_exception.dart';
 import '../../core/extensions/size_extension.dart';
@@ -480,6 +486,30 @@ class CameraController extends ValueNotifier<CameraValue> {
     this._fps,
   }) : super(const CameraValue());
 
+  /// Factory constructor for network/IP camera streams (RTSP/HTTP).
+  factory CameraController.ipCamera(
+    String url, {
+    ResolutionPreset resolutionPreset = ResolutionPreset.high,
+    int? fps,
+  }) {
+    return CameraController(
+      CameraDescription(
+        index: -1,
+        node: url,
+        name: "IP Camera: $url",
+        driver: "IPCamera",
+        driverVersion: "1.0",
+        driverCapabilityBitmask: 0,
+        driverCapabilities: const {},
+        deviceCapabilityBitmask: 0,
+        deviceCapabilities: const {},
+        busInfo: "network",
+      ),
+      resolutionPreset,
+      fps: fps,
+    );
+  }
+
   /// Queries all supported video formats, resolutions, and framerates for the
   /// specified [camera].
   ///
@@ -611,6 +641,20 @@ class CameraController extends ValueNotifier<CameraValue> {
     } else {
       // Initialize the service locator for dependency injection.
       initServiceLocator();
+
+      if (description.node.startsWith('rtsp://') || description.node.startsWith('http://') || description.node.startsWith('https://')) {
+        _pixelFormatBitmask = 0;
+        _resolution ??= resolutionPreset.targetSize ?? const Size(1280, 720);
+        _fps ??= 30;
+        _frameInterval = ((1 / _fps!) * 1000000).toInt();
+        _textureId = await sl<InitializeUseCase>()(description);
+        _isInitialized.value = true;
+        value = value.copyWith(
+          isInitialized: true,
+          previewSize: _resolution,
+        );
+        return;
+      }
 
       // Step 1: Query supported formats for the camera.
       final List<VideoFormat> formats = (await sl<GetSupportedFormatsUseCase>()(description)).cast<VideoFormat>();
@@ -1585,6 +1629,120 @@ class CameraController extends ValueNotifier<CameraValue> {
         textureId: _textureId!,
         bufferIndex: bufferIndex,
       );
+    }
+  }
+
+  /// Starts the built-in RTSP server on the specified [port] and [path].
+  ///
+  /// This method launches a built-in RTSP (Real-Time Streaming Protocol)
+  /// server that streams the camera feed to network clients. RTSP is a
+  /// widely used protocol for streaming video over IP networks, supported
+  /// by many media players and surveillance systems.
+  ///
+  /// The server runs in a background thread and handles multiple client
+  /// connections concurrently. The stream is encoded in H.264 format for
+  /// optimal compatibility and efficiency.
+  ///
+  /// Parameters:
+  /// - [port]: The port number for the RTSP server (default: 8554).
+  /// - [path]: The RTSP stream path (default: "/live").
+  ///
+  /// Throws a [CameraUnknownException] if the camera is not initialized.
+  /// Throws a [CameraException] if the server fails to start due to
+  /// port conflicts, resource allocation errors, or system-level issues.
+  Future<void> startRtspServer({int port = 8554, String path = '/live'}) async {
+    // Verify the camera is initialized before starting the RTSP server.
+    if (_textureId == null) {
+      throw const CameraUnknownException('Cannot start RTSP server: camera not initialized');
+    } else {
+      // Initialize the service locator for dependency injection.
+      initServiceLocator();
+
+      // Execute the use case to start the RTSP server.
+      return await sl<StartRtspServerUseCase>()(
+        textureId: _textureId!,
+        port: port,
+        path: path,
+      );
+    }
+  }
+
+  /// Stops the built-in RTSP server.
+  ///
+  /// This method shuts down the active RTSP server for the current camera
+  /// stream. All active client connections are terminated gracefully,
+  /// and server resources are released.
+  ///
+  /// Throws a [CameraUnknownException] if the camera is not initialized.
+  /// Throws a [CameraException] if the server fails to stop due to
+  /// system-level errors.
+  Future<void> stopRtspServer() async {
+    // Verify the camera is initialized before stopping the RTSP server.
+    if (_textureId == null) {
+      throw const CameraUnknownException('Cannot stop RTSP server: camera not initialized');
+    } else {
+      // Initialize the service locator for dependency injection.
+      initServiceLocator();
+
+      // Execute the use case to stop the RTSP server.
+      return await sl<StopRtspServerUseCase>()(_textureId!);
+    }
+  }
+
+  /// Starts the built-in HTTP MJPEG server on the specified [port] and [path].
+  ///
+  /// This method launches a built-in HTTP server that streams the camera
+  /// feed as MJPEG (Motion JPEG) to web browser clients. MJPEG streaming
+  /// is widely supported by browsers and simple to implement, making it
+  /// ideal for web-based viewing applications.
+  ///
+  /// The server runs in a background thread and serves JPEG images
+  /// continuously to connected clients. Each frame is sent as a separate
+  /// JPEG image in a multipart HTTP response.
+  ///
+  /// Parameters:
+  /// - [port]: The port number for the HTTP server (default: 8080).
+  /// - [path]: The HTTP endpoint path (default: "/live").
+  ///
+  /// Throws a [CameraUnknownException] if the camera is not initialized.
+  /// Throws a [CameraException] if the server fails to start due to
+  /// port conflicts, resource allocation errors, or system-level issues.
+  Future<void> startHttpMjpegServer({int port = 8080, String path = '/live'}) async {
+    // Verify the camera is initialized before starting the HTTP MJPEG server.
+    if (_textureId == null) {
+      throw const CameraUnknownException('Cannot start HTTP MJPEG server: camera not initialized');
+    } else {
+      // Initialize the service locator for dependency injection.
+      initServiceLocator();
+
+      // Execute the use case to start the HTTP MJPEG server.
+      return await sl<StartHttpMjpegServerUseCase>()(
+        textureId: _textureId!,
+        port: port,
+        path: path,
+      );
+    }
+  }
+
+  /// Stops the built-in HTTP MJPEG server.
+  ///
+  /// This method shuts down the active HTTP MJPEG server for the current
+  /// camera stream. All active client connections are terminated gracefully,
+  /// and server resources are released.
+  ///
+  /// Throws a [CameraUnknownException] if the camera is not initialized.
+  /// Throws a [CameraException] if the server fails to stop due to
+  /// system-level errors.
+  Future<void> stopHttpMjpegServer() async {
+    // Verify the camera is initialized before stopping the HTTP MJPEG server.
+    if (_textureId == null) {
+      throw const CameraUnknownException('Cannot stop HTTP MJPEG server: camera not initialized');
+    } else {
+      // Initialize the service locator for dependency injection.
+      initServiceLocator();
+
+      // Execute the use case to stop the HTTP MJPEG server.
+      return await sl<StopHttpMjpegServerUseCase>()(_textureId!);
     }
   }
 }

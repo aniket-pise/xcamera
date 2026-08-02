@@ -62,9 +62,15 @@ namespace XCamera::Data::Encoders {
       return false;
     }
 
-    // Configure encoder parameters.
-    SEncParamBase param;
-    std::memset(&param, 0, sizeof(SEncParamBase));
+    SEncParamExt param;
+    std::memset(&param, 0, sizeof(SEncParamExt));
+    if (encoder_->GetDefaultParams(&param) != 0) {
+      g_warning("[XCamera] SoftwareVideoEncoder: Failed to get default parameters");
+      WelsDestroySVCEncoder(encoder_);
+      encoder_ = nullptr;
+      return false;
+    }
+
     param.iUsageType = CAMERA_VIDEO_REAL_TIME;  // Real-time encoding mode.
     param.iRCMode = RC_BITRATE_MODE;            // Constant bitrate mode.
     param.iPicWidth = width_;
@@ -72,8 +78,16 @@ namespace XCamera::Data::Encoders {
     param.iTargetBitrate = bitrateBps;          // Target bitrate in bps.
     param.fMaxFrameRate = static_cast<float>(fps_);  // Maximum framerate.
 
+    // Configure single spatial layer parameters
+    param.iSpatialLayerNum = 1;
+    param.sSpatialLayers[0].iVideoWidth = width_;
+    param.sSpatialLayers[0].iVideoHeight = height_;
+    param.sSpatialLayers[0].fFrameRate = static_cast<float>(fps_);
+    param.sSpatialLayers[0].iSpatialBitrate = bitrateBps;
+    param.sSpatialLayers[0].uiProfileIdc = PRO_BASELINE; // Baseline profile
+
     // Initialize the encoder with the configured parameters.
-    if (encoder_->Initialize(&param) != 0) {
+    if (encoder_->InitializeExt(&param) != 0) {
       g_warning("[XCamera] SoftwareVideoEncoder: Failed to initialize SVC encoder");
       WelsDestroySVCEncoder(encoder_);
       encoder_ = nullptr;

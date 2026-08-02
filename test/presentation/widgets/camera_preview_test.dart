@@ -86,11 +86,17 @@ void main() {
       busInfo: 'usb-1',
     );
 
-    testWidgets('throws CameraUnknownException if controller is not initialized', (WidgetTester tester) async {
+    testWidgets('displays error UI if controller is not initialized', (WidgetTester tester) async {
       final controller = CameraController(camera, ResolutionPreset.medium);
 
       await tester.pumpWidget(MaterialApp(home: CameraPreview(controller)));
-      expect(tester.takeException(), isA<CameraUnknownException>());
+      await tester.pump();
+
+      expect(find.text('Camera Error'), findsOneWidget);
+      expect(
+        find.textContaining('Camera controller must be initialized before rendering CameraPreview.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('renders Texture when controller is initialized', (WidgetTester tester) async {

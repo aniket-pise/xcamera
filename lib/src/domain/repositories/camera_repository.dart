@@ -524,4 +524,78 @@ abstract class CameraRepository {
     required int textureId,
     required int bufferIndex,
   });
+
+  /// Starts the built-in RTSP server.
+  ///
+  /// This method launches a built-in RTSP (Real-Time Streaming Protocol)
+  /// server that streams the camera feed to network clients. RTSP is a
+  /// widely used protocol for streaming video over IP networks, supported
+  /// by many media players and surveillance systems.
+  ///
+  /// The server runs in a background thread and handles multiple client
+  /// connections concurrently. The stream is encoded in H.264 format for
+  /// optimal compatibility and efficiency.
+  ///
+  /// Parameters:
+  /// - [textureId]: The target texture ID to stream.
+  /// - [port]: The port number for the RTSP server (typically 554 or 8554).
+  /// - [path]: The RTSP stream path (e.g., "/live" or "/stream").
+  ///
+  /// Throws a [CameraException] if the server fails to start due to
+  /// port conflicts, resource allocation errors, or system-level issues.
+  Future<void> startRtspServer({
+    required int textureId,
+    required int port,
+    required String path,
+  });
+
+  /// Stops the built-in RTSP server.
+  ///
+  /// This method shuts down the active RTSP server for the specified
+  /// texture ID. All active client connections are terminated gracefully,
+  /// and server resources are released.
+  ///
+  /// Parameters:
+  /// - [textureId]: The target texture ID whose RTSP server to stop.
+  ///
+  /// Throws a [CameraException] if the server fails to stop due to
+  /// system-level errors.
+  Future<void> stopRtspServer({required int textureId});
+
+  /// Starts the built-in HTTP MJPEG server.
+  ///
+  /// This method launches a built-in HTTP server that streams the camera
+  /// feed as MJPEG (Motion JPEG) to web browser clients. MJPEG streaming
+  /// is widely supported by browsers and simple to implement, making it
+  /// ideal for web-based viewing applications.
+  ///
+  /// The server runs in a background thread and serves JPEG images
+  /// continuously to connected clients. Each frame is sent as a separate
+  /// JPEG image in a multipart HTTP response.
+  ///
+  /// Parameters:
+  /// - [textureId]: The target texture ID to stream.
+  /// - [port]: The port number for the HTTP server (typically 8080).
+  /// - [path]: The HTTP endpoint path (e.g., "/stream" or "/mjpeg").
+  ///
+  /// Throws a [CameraException] if the server fails to start due to
+  /// port conflicts, resource allocation errors, or system-level issues.
+  Future<void> startHttpMjpegServer({
+    required int textureId,
+    required int port,
+    required String path,
+  });
+
+  /// Stops the built-in HTTP MJPEG server.
+  ///
+  /// This method shuts down the active HTTP MJPEG server for the specified
+  /// texture ID. All active client connections are terminated gracefully,
+  /// and server resources are released.
+  ///
+  /// Parameters:
+  /// - [textureId]: The target texture ID whose MJPEG server to stop.
+  ///
+  /// Throws a [CameraException] if the server fails to stop due to
+  /// system-level errors.
+  Future<void> stopHttpMjpegServer({required int textureId});
 }

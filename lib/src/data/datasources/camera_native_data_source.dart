@@ -80,6 +80,20 @@ abstract class CameraNativeDataSource {
     required int height,
   });
 
+  /// Retrieves supported V4L2 hardware controls for a camera node.
+  ///
+  /// This method queries the platform for all available hardware controls
+  /// such as brightness, contrast, exposure, focus, and white balance.
+  ///
+  /// Parameters:
+  /// - [node]: The system file path to the camera device.
+  ///
+  /// Returns a [Future] that completes with a list of maps, each containing
+  /// raw V4L2 control data from the platform.
+  ///
+  /// Throws a [CameraException] if the control query fails.
+  Future<List<Map<String, dynamic>>> getSupportedControls(String node);
+
   /// Registers and allocates a native texture for the camera stream.
   ///
   /// This method initializes the camera device and registers a GPU texture
@@ -92,6 +106,19 @@ abstract class CameraNativeDataSource {
   ///
   /// Throws a [CameraException] if initialization fails.
   Future<int> initialize(String node);
+
+  /// Disposes and unregisters the native texture.
+  ///
+  /// This method releases all native resources associated with the specified
+  /// texture ID, including GPU memory and device handles.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to dispose.
+  ///
+  /// Returns a [Future] that completes when disposal is finished.
+  ///
+  /// Throws a [CameraException] if disposal fails.
+  Future<void> dispose(int textureId);
 
   /// Starts real-time native camera capturing on a background thread.
   ///
@@ -115,6 +142,19 @@ abstract class CameraNativeDataSource {
     required int height,
     required int pixelFormat,
   });
+
+  /// Stops real-time capturing and releases device streams.
+  ///
+  /// This method halts the video capture stream and releases device
+  /// resources while preserving the texture allocation.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to stop streaming for.
+  ///
+  /// Returns a [Future] that completes when streaming has stopped.
+  ///
+  /// Throws a [CameraException] if stopping the stream fails.
+  Future<void> stopStreaming(int textureId);
 
   /// Temporarily suspends the camera preview updates.
   ///
@@ -140,9 +180,6 @@ abstract class CameraNativeDataSource {
   /// Throws a [CameraException] if the texture ID is not valid.
   Future<void> resumePreview(int textureId);
 
-  /// A stream of raw camera frames from the native side.
-  Stream<Map<dynamic, dynamic>> get imageStream;
-
   /// Starts streaming raw camera frames to the event channel.
   ///
   /// This method is used to start streaming raw camera frames from the
@@ -166,6 +203,12 @@ abstract class CameraNativeDataSource {
   ///
   /// Throws a [CameraException] if stopping image stream fails.
   Future<void> stopImageStream(int textureId);
+
+  /// A stream of raw camera frames from the native side.
+  ///
+  /// This stream emits raw image data from the platform as maps containing
+  /// frame metadata and pixel data.
+  Stream<Map<dynamic, dynamic>> get imageStream;
 
   /// Captures the latest frame buffer for snapshot picture.
   ///
@@ -231,36 +274,40 @@ abstract class CameraNativeDataSource {
   /// Throws a [CameraException] if stopping fails.
   Future<String> stopRecording(int textureId);
 
-  /// Stops real-time capturing and releases device streams.
+  /// Saves the last [durationSeconds] from the in-memory RAM pre-roll
+  /// buffer to disk.
   ///
-  /// This method halts the video capture stream and releases device
-  /// resources while preserving the texture allocation.
-  ///
-  /// Parameters:
-  /// - [textureId]: The texture ID to stop streaming for.
-  ///
-  /// Returns a [Future] that completes when streaming has stopped.
-  ///
-  /// Throws a [CameraException] if stopping the stream fails.
-  Future<void> stopStreaming(int textureId);
-
-  /// Disposes and unregisters the native texture.
-  ///
-  /// This method releases all native resources associated with the specified
-  /// texture ID, including GPU memory and device handles.
+  /// This method retrieves the specified duration of video from the
+  /// circular buffer and saves it as an MP4 file.
   ///
   /// Parameters:
-  /// - [textureId]: The texture ID to dispose.
+  /// - [textureId]: The texture ID to save pre-roll for.
+  /// - [outputPath]: The destination file path for the saved video.
+  /// - [durationSeconds]: The duration of video to save in seconds.
   ///
-  /// Returns a [Future] that completes when disposal is finished.
+  /// Returns a [Future] that completes with the path to the saved file.
   ///
-  /// Throws a [CameraException] if disposal fails.
-  Future<void> dispose(int textureId);
-
-  /// Retrieves supported V4L2 hardware controls for a camera node.
-  Future<List<Map<String, dynamic>>> getSupportedControls(String node);
+  /// Throws a [CameraException] if the save operation fails.
+  Future<String> savePreRollVideo({
+    required int textureId,
+    required String outputPath,
+    required int durationSeconds,
+  });
 
   /// Sets a V4L2 hardware control value.
+  ///
+  /// This method adjusts camera parameters such as brightness, contrast,
+  /// exposure, or focus by setting the specified control to the given value.
+  ///
+  /// Parameters:
+  /// - [node]: The system file path to the camera device.
+  /// - [controlId]: The V4L2 control identifier.
+  /// - [value]: The value to set for the control.
+  ///
+  /// Returns a [Future] that completes with true if the control was
+  /// successfully set, false otherwise.
+  ///
+  /// Throws a [CameraException] if the control operation fails.
   Future<bool> setControl({
     required String node,
     required int controlId,
@@ -268,40 +315,34 @@ abstract class CameraNativeDataSource {
   });
 
   /// Sets C++ SIMD frame rotation and horizontal mirroring.
+  ///
+  /// This method applies rotation and mirroring transformations to the
+  /// video stream using SIMD-optimized C++ code for performance.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to apply transformation to.
+  /// - [rotation]: The rotation angle in degrees (0, 90, 180, 270).
+  /// - [mirror]: Whether to mirror the image horizontally.
+  ///
+  /// Throws a [CameraException] if the operation fails.
   Future<void> setRotationAndMirror({
     required int textureId,
     required int rotation,
     required bool mirror,
   });
 
-  /// Broadcast stream for system udev camera hot-plug events (add/remove).
-  Stream<Map<String, dynamic>> get deviceEventsStream;
-
-  /// Retrieves performance metrics for a specific active stream.
-  Future<Map<String, dynamic>> getPerformanceMetrics(int textureId);
-
-  /// Saves the last [durationSeconds] from the in-memory RAM pre-roll buffer to disk.
-  Future<String> savePreRollVideo({
-    required int textureId,
-    required String outputPath,
-    required int durationSeconds,
-  });
-
-  /// Broadcast stream for real-time motion detection events.
-  Stream<Map<String, dynamic>> get motionEventsStream;
-
-  Future<void> startMotionDetection({required int textureId, required int threshold});
-  Future<void> stopMotionDetection({required int textureId});
-
-  Future<bool> startVirtualCamera({required int textureId, required String deviceNode});
-  Future<void> stopVirtualCamera({required int textureId});
-
-  Future<void> setWatermarkConfig({
-    required int textureId,
-    required String text,
-    required bool enableTimestamp,
-  });
-
+  /// Sets the digital zoom parameters for the video stream.
+  ///
+  /// This method applies digital zoom and panning to the video stream,
+  /// effectively cropping and scaling the image.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to apply digital zoom to.
+  /// - [zoom]: The zoom factor (1.0 = no zoom, >1.0 = zoom in).
+  /// - [panX]: Horizontal pan offset (0.0 = center, -1.0 = left, 1.0 = right).
+  /// - [panY]: Vertical pan offset (0.0 = center, -1.0 = top, 1.0 = bottom).
+  ///
+  /// Throws a [CameraException] if the operation fails.
   Future<void> setDigitalZoom({
     required int textureId,
     required double zoom,
@@ -309,14 +350,214 @@ abstract class CameraNativeDataSource {
     required double panY,
   });
 
+  /// Sets the watermark configuration for the video stream.
+  ///
+  /// This method overlays text and/or timestamp information on the video
+  /// stream for branding or logging purposes.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to set watermark for.
+  /// - [text]: The watermark text to overlay.
+  /// - [enableTimestamp]: Whether to overlay the current timestamp.
+  ///
+  /// Throws a [CameraException] if the operation fails.
+  Future<void> setWatermarkConfig({
+    required int textureId,
+    required String text,
+    required bool enableTimestamp,
+  });
+
+  /// Configures camera assist overlays for the video stream.
+  ///
+  /// This method enables or disables focus peaking and zebra stripe overlays
+  /// to assist with manual focus and exposure adjustment.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to configure overlays for.
+  /// - [focusPeaking]: Whether to enable focus peaking overlay.
+  /// - [zebraStripes]: Whether to enable zebra stripes overlay.
+  ///
+  /// Throws a [CameraException] if the operation fails.
   Future<void> setCameraAssistOverlays({
     required int textureId,
     required bool focusPeaking,
     required bool zebraStripes,
   });
 
-  Future<void> setNightVision({required int textureId, required bool enable});
-  Future<void> setChromaKey({required int textureId, required bool enable});
-  Future<void> setFisheyeCorrection({required int textureId, required bool enable});
+  /// Enables or disables night vision mode.
+  ///
+  /// This method applies image processing to enhance visibility in low-light
+  /// conditions.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to set night vision for.
+  /// - [enable]: Whether to enable night vision mode.
+  ///
+  /// Throws a [CameraException] if the operation fails.
+  Future<void> setNightVision({
+    required int textureId,
+    required bool enable,
+  });
+
+  /// Enables or disables chroma key (green screen) mode.
+  ///
+  /// This method applies green screen processing to the video stream,
+  /// removing the background color for compositing.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to set chroma key for.
+  /// - [enable]: Whether to enable chroma key mode.
+  ///
+  /// Throws a [CameraException] if the operation fails.
+  Future<void> setChromaKey({
+    required int textureId,
+    required bool enable,
+  });
+
+  /// Enables or disables fisheye correction.
+  ///
+  /// This method applies lens distortion correction to remove fisheye
+  /// effects from wide-angle lenses.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to set fisheye correction for.
+  /// - [enable]: Whether to enable fisheye correction.
+  ///
+  /// Throws a [CameraException] if the operation fails.
+  Future<void> setFisheyeCorrection({
+    required int textureId,
+    required bool enable,
+  });
+
+  /// Starts motion detection on the specified camera stream.
+  ///
+  /// This method enables motion detection with the specified sensitivity
+  /// threshold. Motion events will be emitted through [motionEventsStream].
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to start motion detection for.
+  /// - [threshold]: The sensitivity threshold (0-255).
+  ///
+  /// Throws a [CameraException] if motion detection fails to start.
+  Future<void> startMotionDetection({
+    required int textureId,
+    required int threshold,
+  });
+
+  /// Stops motion detection on the specified camera stream.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to stop motion detection for.
+  ///
+  /// Throws a [CameraException] if motion detection fails to stop.
+  Future<void> stopMotionDetection({required int textureId});
+
+  /// Broadcast stream for real-time motion detection events.
+  ///
+  /// This stream emits raw motion detection data from the platform as maps
+  /// containing motion scores, timestamps, and frame metadata.
+  Stream<Map<String, dynamic>> get motionEventsStream;
+
+  /// Starts streaming the camera output to a virtual camera device.
+  ///
+  /// This method sends the camera stream to a v4l2loopback virtual camera
+  /// device, making it available to other applications.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to stream to the virtual camera.
+  /// - [deviceNode]: The virtual camera device node (e.g., "/dev/video2").
+  ///
+  /// Returns a [Future] that completes with true if the virtual camera
+  /// was started successfully, false otherwise.
+  ///
+  /// Throws a [CameraException] if the virtual camera fails to start.
+  Future<bool> startVirtualCamera({
+    required int textureId,
+    required String deviceNode,
+  });
+
+  /// Stops streaming to the virtual camera device.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to stop virtual camera streaming for.
+  ///
+  /// Throws a [CameraException] if the virtual camera fails to stop.
+  Future<void> stopVirtualCamera({required int textureId});
+
+  /// Retrieves performance metrics for a specific active stream.
+  ///
+  /// This method returns raw performance data from the platform including
+  /// frames per second, latency, bitrate, and dropped frames.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to retrieve metrics for.
+  ///
+  /// Returns a [Future] that completes with a map containing performance
+  /// metrics data.
+  ///
+  /// Throws a [CameraException] if the metrics query fails.
+  Future<Map<String, dynamic>> getPerformanceMetrics(int textureId);
+
+  /// Broadcast stream for system udev camera hot-plug events (add/remove).
+  ///
+  /// This stream emits raw device connection events from the udev subsystem,
+  /// containing device node paths and action types.
+  Stream<Map<String, dynamic>> get deviceEventsStream;
+
+  /// Exports a V4L2 buffer as a DMA-BUF file descriptor.
+  ///
+  /// This method exports a video buffer as a DMA-BUF file descriptor for
+  /// zero-copy sharing with other devices or processes.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to export the buffer from.
+  /// - [bufferIndex]: The index of the V4L2 buffer to export.
+  ///
+  /// Returns a [Future] that completes with a valid DMA-BUF file descriptor
+  /// on success, -1 on failure.
+  ///
+  /// Throws a [CameraException] if the export operation fails.
   Future<int> exportDmaBuf({required int textureId, required int bufferIndex});
+
+  /// Starts an RTSP streaming server for the camera stream.
+  ///
+  /// This method launches an RTSP server that streams the camera feed
+  /// to network clients using the Real-Time Streaming Protocol.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to stream.
+  /// - [port]: The port number for the RTSP server (default: 8554).
+  /// - [path]: The RTSP stream path (e.g., "/live").
+  ///
+  /// Throws a [CameraException] if the server fails to start.
+  Future<void> startRtspServer(int textureId, int port, String path);
+
+  /// Stops the active RTSP streaming server.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID whose RTSP server to stop.
+  ///
+  /// Throws a [CameraException] if the server fails to stop.
+  Future<void> stopRtspServer(int textureId);
+
+  /// Starts an HTTP MJPEG streaming server for the camera stream.
+  ///
+  /// This method launches an HTTP server that streams the camera feed
+  /// as MJPEG (Motion JPEG) to web browser clients.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID to stream.
+  /// - [port]: The port number for the HTTP server (default: 8080).
+  /// - [path]: The HTTP endpoint path (e.g., "/stream").
+  ///
+  /// Throws a [CameraException] if the server fails to start.
+  Future<void> startHttpMjpegServer(int textureId, int port, String path);
+
+  /// Stops the active HTTP MJPEG streaming server.
+  ///
+  /// Parameters:
+  /// - [textureId]: The texture ID whose MJPEG server to stop.
+  ///
+  /// Throws a [CameraException] if the server fails to stop.
+  Future<void> stopHttpMjpegServer(int textureId);
 }

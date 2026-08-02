@@ -6,7 +6,7 @@ name: xcamera
 description: A lightweight Flutter camera plugin for Linux supporting high-performance V4L2 streaming and synchronized H.264/AAC video recording.
 
 # Version of the package
-version: 0.0.3
+version: 0.1.0
 
 # Homepage URL
 homepage: https://github.com/aniket-pise/xcamera

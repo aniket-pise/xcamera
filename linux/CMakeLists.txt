@@ -226,6 +226,10 @@ add_executable(${TEST_RUNNER}
   test/application/set_chroma_key_use_case_test.cc
   test/application/set_fisheye_correction_use_case_test.cc
   test/application/export_dma_buf_use_case_test.cc
+  test/application/start_rtsp_server_use_case_test.cc
+  test/application/stop_rtsp_server_use_case_test.cc
+  test/application/start_http_mjpeg_server_use_case_test.cc
+  test/application/stop_http_mjpeg_server_use_case_test.cc
   test/data/drivers/udev_driver_test.cc
   test/data/drivers/v4l2_driver_test.cc
   test/data/repositories/camera_repository_impl_test.cc

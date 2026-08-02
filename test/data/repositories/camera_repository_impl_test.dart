@@ -241,6 +241,34 @@ class FakeCameraNativeDataSource implements CameraNativeDataSource {
 
   @override
   Future<int> exportDmaBuf({required int textureId, required int bufferIndex}) async => 42;
+
+  @override
+  Future<void> startRtspServer(int textureId, int port, String path) async {
+    onCall?.call('startRtspServer', {
+      'textureId': textureId,
+      'port': port,
+      'path': path,
+    });
+  }
+
+  @override
+  Future<void> stopRtspServer(int textureId) async {
+    onCall?.call('stopRtspServer', {'textureId': textureId});
+  }
+
+  @override
+  Future<void> startHttpMjpegServer(int textureId, int port, String path) async {
+    onCall?.call('startHttpMjpegServer', {
+      'textureId': textureId,
+      'port': port,
+      'path': path,
+    });
+  }
+
+  @override
+  Future<void> stopHttpMjpegServer(int textureId) async {
+    onCall?.call('stopHttpMjpegServer', {'textureId': textureId});
+  }
 }
 
 void main() {

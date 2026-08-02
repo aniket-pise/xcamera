@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:xcamera/xcamera.dart';
-import 'package:xcamera/src/presentation/controller/camera_controller.dart';
 import 'package:xcamera/src/application/use_cases/initialize_use_case.dart';
 import 'package:xcamera/src/application/use_cases/dispose_use_case.dart';
 import 'package:xcamera/src/application/use_cases/start_streaming_use_case.dart';

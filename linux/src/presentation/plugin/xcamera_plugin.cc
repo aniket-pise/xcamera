@@ -42,6 +42,10 @@
 #include "../../application/use_cases/stop_streaming_use_case.h"
 #include "../../application/use_cases/stop_virtual_camera_use_case.h"
 #include "../../application/use_cases/take_picture_use_case.h"
+#include "../../application/use_cases/start_rtsp_server_use_case.h"
+#include "../../application/use_cases/stop_rtsp_server_use_case.h"
+#include "../../application/use_cases/start_http_mjpeg_server_use_case.h"
+#include "../../application/use_cases/stop_http_mjpeg_server_use_case.h"
 #include "../../data/drivers/udev/udev_listener.h"
 #include "../../data/repositories/camera_repository_impl.h"
 #include "../../data/repositories/stream_repository_impl.h"
@@ -124,6 +128,14 @@ struct PluginState {
       set_fisheye_correction_use_case;
   std::unique_ptr<XCamera::Application::UseCases::ExportDmaBufUseCase>
       export_dma_buf_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::StartRtspServerUseCase>
+      start_rtsp_server_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::StopRtspServerUseCase>
+      stop_rtsp_server_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::StartHttpMjpegServerUseCase>
+      start_http_mjpeg_server_use_case;
+  std::unique_ptr<XCamera::Application::UseCases::StopHttpMjpegServerUseCase>
+      stop_http_mjpeg_server_use_case;
 
   PluginState() {
     camera_repository =
@@ -223,6 +235,18 @@ struct PluginState {
         stream_repository);
     export_dma_buf_use_case =
         std::make_unique<XCamera::Application::UseCases::ExportDmaBufUseCase>(
+            stream_repository);
+    start_rtsp_server_use_case =
+        std::make_unique<XCamera::Application::UseCases::StartRtspServerUseCase>(
+            stream_repository);
+    stop_rtsp_server_use_case =
+        std::make_unique<XCamera::Application::UseCases::StopRtspServerUseCase>(
+            stream_repository);
+    start_http_mjpeg_server_use_case =
+        std::make_unique<XCamera::Application::UseCases::StartHttpMjpegServerUseCase>(
+            stream_repository);
+    stop_http_mjpeg_server_use_case =
+        std::make_unique<XCamera::Application::UseCases::StopHttpMjpegServerUseCase>(
             stream_repository);
   }
 };
@@ -1493,6 +1517,93 @@ static FlMethodResponse *export_dma_buf(XcameraPlugin *self, FlValue *args) {
   return FL_METHOD_RESPONSE(fl_method_success_response_new(result));
 }
 
+static FlMethodResponse *start_rtsp_server(XcameraPlugin *self, FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *port_val = fl_value_lookup_string(args, "port");
+  FlValue *path_val = fl_value_lookup_string(args, "path");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT ||
+      !port_val || fl_value_get_type(port_val) != FL_VALUE_TYPE_INT ||
+      !path_val || fl_value_get_type(path_val) != FL_VALUE_TYPE_STRING) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing or invalid server parameters", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  int port = fl_value_get_int(port_val);
+  const char *path = fl_value_get_string(path_val);
+
+  bool success = self->state->start_rtsp_server_use_case->Execute(texture_id, port, path);
+  if (!success) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "SERVER_ERROR", "Failed to start RTSP server", nullptr));
+  }
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *stop_rtsp_server(XcameraPlugin *self, FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+  int64_t texture_id = fl_value_get_int(tid_val);
+  self->state->stop_rtsp_server_use_case->Execute(texture_id);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *start_http_mjpeg_server(XcameraPlugin *self, FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  FlValue *port_val = fl_value_lookup_string(args, "port");
+  FlValue *path_val = fl_value_lookup_string(args, "path");
+
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT ||
+      !port_val || fl_value_get_type(port_val) != FL_VALUE_TYPE_INT ||
+      !path_val || fl_value_get_type(path_val) != FL_VALUE_TYPE_STRING) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing or invalid server parameters", nullptr));
+  }
+
+  int64_t texture_id = fl_value_get_int(tid_val);
+  int port = fl_value_get_int(port_val);
+  const char *path = fl_value_get_string(path_val);
+
+  bool success = self->state->start_http_mjpeg_server_use_case->Execute(texture_id, port, path);
+  if (!success) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "SERVER_ERROR", "Failed to start HTTP MJPEG server", nullptr));
+  }
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+static FlMethodResponse *stop_http_mjpeg_server(XcameraPlugin *self, FlValue *args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Arguments must be a Map", nullptr));
+  }
+  FlValue *tid_val = fl_value_lookup_string(args, "textureId");
+  if (!tid_val || fl_value_get_type(tid_val) != FL_VALUE_TYPE_INT) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "INVALID_ARGUMENTS", "Missing textureId parameter", nullptr));
+  }
+  int64_t texture_id = fl_value_get_int(tid_val);
+  self->state->stop_http_mjpeg_server_use_case->Execute(texture_id);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+
 static void xcamera_plugin_handle_method_call(XcameraPlugin *self,
                                               FlMethodCall *method_call) {
   g_autoptr(FlMethodResponse) response = nullptr;
@@ -1577,9 +1688,18 @@ static void xcamera_plugin_handle_method_call(XcameraPlugin *self,
         set_fisheye_correction(self, fl_method_call_get_args(method_call));
   } else if (strcmp(method, "exportDmaBuf") == 0) {
     response = export_dma_buf(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "startRtspServer") == 0) {
+    response = start_rtsp_server(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "stopRtspServer") == 0) {
+    response = stop_rtsp_server(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "startHttpMjpegServer") == 0) {
+    response = start_http_mjpeg_server(self, fl_method_call_get_args(method_call));
+  } else if (strcmp(method, "stopHttpMjpegServer") == 0) {
+    response = stop_http_mjpeg_server(self, fl_method_call_get_args(method_call));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
+
 
   fl_method_call_respond(method_call, response, nullptr);
 }

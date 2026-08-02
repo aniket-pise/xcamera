@@ -3,15 +3,12 @@
 #ifndef XCAMERA_TEST_APPLICATION_MOCK_REPOSITORIES_H_
 #define XCAMERA_TEST_APPLICATION_MOCK_REPOSITORIES_H_
 
+#include <functional>
 #include <gmock/gmock.h>
 #include <linux/videodev2.h>
-#include <memory>
 #include <string>
 #include <vector>
-#include <functional>
 
-#include "../../include/xcamera/xcamera_plugin.h"
-#include "../../src/presentation/plugin/xcamera_plugin_private.h"
 #include "../../src/domain/entities/camera_description.h"
 #include "../../src/domain/repositories/camera_repository.h"
 #include "../../src/domain/repositories/stream_repository.h"
@@ -67,6 +64,11 @@ public:
   MOCK_METHOD(void, SetNightVision, (int64_t textureId, bool enable), (override));
   MOCK_METHOD(void, SetChromaKey, (int64_t textureId, bool enable), (override));
   MOCK_METHOD(void, SetFisheyeCorrection, (int64_t textureId, bool enable), (override));
+  MOCK_METHOD(void, SetCompositorLayout, (int64_t textureId, int layoutMode), (override));
+  MOCK_METHOD(bool, StartRtspServer, (int64_t textureId, int port, const std::string& path), (override));
+  MOCK_METHOD(void, StopRtspServer, (int64_t textureId), (override));
+  MOCK_METHOD(bool, StartHttpMjpegServer, (int64_t textureId, int port, const std::string& path), (override));
+  MOCK_METHOD(void, StopHttpMjpegServer, (int64_t textureId), (override));
   MOCK_METHOD(int, ExportDmaBuf, (int64_t textureId, uint32_t bufferIndex), (override));
   MOCK_METHOD(bool, TakePicture,
               (int64_t textureId, uint8_t **outBuffer, uint32_t *outWidth,

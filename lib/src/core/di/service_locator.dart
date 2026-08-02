@@ -36,6 +36,10 @@ import '../../application/use_cases/set_night_vision_use_case.dart';
 import '../../application/use_cases/set_chroma_key_use_case.dart';
 import '../../application/use_cases/set_fisheye_correction_use_case.dart';
 import '../../application/use_cases/export_dma_buf_use_case.dart';
+import '../../application/use_cases/start_rtsp_server_use_case.dart';
+import '../../application/use_cases/stop_rtsp_server_use_case.dart';
+import '../../application/use_cases/start_http_mjpeg_server_use_case.dart';
+import '../../application/use_cases/stop_http_mjpeg_server_use_case.dart';
 
 import '../../data/datasources/camera_native_data_source_impl.dart';
 import '../../data/datasources/camera_native_data_source.dart';
@@ -103,5 +107,9 @@ void initServiceLocator() {
     sl.registerFactory(() => StopVirtualCameraUseCase(sl<CameraRepository>()));
     sl.registerFactory(() => GetPerformanceMetricsUseCase(sl<CameraRepository>()));
     sl.registerFactory(() => ExportDmaBufUseCase(sl<CameraRepository>()));
+    sl.registerFactory(() => StartRtspServerUseCase(sl<CameraRepository>()));
+    sl.registerFactory(() => StopRtspServerUseCase(sl<CameraRepository>()));
+    sl.registerFactory(() => StartHttpMjpegServerUseCase(sl<CameraRepository>()));
+    sl.registerFactory(() => StopHttpMjpegServerUseCase(sl<CameraRepository>()));
   }
 }

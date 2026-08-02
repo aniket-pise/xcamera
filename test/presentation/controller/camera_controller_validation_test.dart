@@ -3,7 +3,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xcamera/xcamera.dart';
-import 'package:xcamera/src/presentation/controller/camera_controller.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

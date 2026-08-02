@@ -1,13 +1,21 @@
 // linux/src/data/repositories/stream_repository_impl.cc
 
-#include <fcntl.h>
+#include <arpa/inet.h>
+#include <cerrno>
 #include <chrono>
+#include <fcntl.h>
 #include <flutter_linux/flutter_linux.h>
+#include <thread>
+#include <gdk-pixbuf/gdk-pixbuf-loader.h>
+#include <gtk/gtk.h>
 #include <libyuv.h>
 #include <linux/videodev2.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/select.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include "../../../src/data/drivers/v4l2/dma_buf_manager.h"
@@ -477,6 +485,31 @@ namespace XCamera::Data::Repositories {
 		XCameraTexture *texture,
 		FlTextureRegistrar *textureRegistrar
 	) {
+		// Bypassing V4L2 for network IP camera streams
+		if (deviceNode.rfind("rtsp://", 0) == 0 || deviceNode.rfind("http://", 0) == 0 || deviceNode.rfind("https://", 0) == 0) {
+			std::lock_guard<std::mutex> lock(streams_mutex_);
+			int64_t texture_id = fl_texture_get_id(FL_TEXTURE(texture));
+			auto it = active_streams_.find(texture_id);
+			if (it != active_streams_.end()) {
+				active_streams_.erase(it);
+			}
+
+			auto stream = std::make_unique<ActiveStream>();
+			stream->fd = -1;
+			stream->width = width;
+			stream->height = height;
+			stream->pixel_format = pixelFormat;
+			stream->texture = texture;
+			stream->texture_registrar = textureRegistrar;
+			stream->is_streaming = true;
+			stream->is_ip_camera = true;
+			stream->ip_camera_url = deviceNode;
+			stream->capture_thread = std::thread(&ActiveStream::CaptureLoop, stream.get());
+
+			active_streams_[texture_id] = std::move(stream);
+			return true;
+		}
+
 		std::lock_guard<std::mutex> lock(streams_mutex_);
 
 		int64_t texture_id = fl_texture_get_id(FL_TEXTURE(texture));
@@ -489,6 +522,7 @@ namespace XCamera::Data::Repositories {
 
 		// Open the V4L2 device.
 		int fd = Drivers::V4L2::V4L2Driver::Open(deviceNode.c_str());
+
 		if (fd < 0) {
 			return false;
 		}
@@ -954,7 +988,11 @@ namespace XCamera::Data::Repositories {
 		  is_recording(false), is_recording_paused(false), audio_enabled(false), video_encoder(nullptr),
 		  mp4_mux(nullptr), mp4_file(nullptr), frame_index(0), checked_sps(false), start_time_ms(0),
 		  last_frame_time_ms(0), record_thread_running(false), audio_device_initialized(false), audio_encoder(nullptr),
-		  audio_track_id(-1), image_stream_callback(nullptr) {
+		  audio_track_id(-1), image_stream_callback(nullptr),
+		  http_server_running(false), http_server_port(0), http_listen_fd(-1),
+		  rtsp_server_running(false), rtsp_server_port(0), rtsp_listen_fd(-1),
+		  rtsp_rtp_seq(0), rtsp_rtp_ts(0), rtsp_ssrc(0x12345678),
+		  is_ip_camera(false) {
 		memset(&mp4_writer, 0, sizeof(mp4_writer));
 		memset(&audio_device, 0, sizeof(ma_device));
 		memset(&audio_encoder_api, 0, sizeof(audio_encoder_api));
@@ -965,6 +1003,40 @@ namespace XCamera::Data::Repositories {
 	 * @brief ActiveStream destructor cleans up all resources.
 	 */
 	StreamRepositoryImpl::ActiveStream::~ActiveStream() {
+		// Stop HTTP server
+		http_server_running = false;
+		if (http_listen_fd >= 0) {
+			close(http_listen_fd);
+			http_listen_fd = -1;
+		}
+		if (http_server_thread.joinable()) {
+			http_server_thread.join();
+		}
+		{
+			std::lock_guard<std::mutex> lock(http_clients_mutex);
+			for (int sock : http_client_sockets) {
+				close(sock);
+			}
+			http_client_sockets.clear();
+		}
+
+		// Stop RTSP server
+		rtsp_server_running = false;
+		if (rtsp_listen_fd >= 0) {
+			close(rtsp_listen_fd);
+			rtsp_listen_fd = -1;
+		}
+		if (rtsp_server_thread.joinable()) {
+			rtsp_server_thread.join();
+		}
+		{
+			std::lock_guard<std::mutex> lock(rtsp_clients_mutex);
+			for (int sock : rtsp_client_sockets) {
+				close(sock);
+			}
+			rtsp_client_sockets.clear();
+		}
+
 		// Stop the capture thread.
 		is_streaming = false;
 		if (capture_thread.joinable()) {
@@ -1024,6 +1096,7 @@ namespace XCamera::Data::Repositories {
 		}
 	}
 
+
 	/**
 	 * @brief Main capture loop running in a background thread.
 	 *
@@ -1032,8 +1105,13 @@ namespace XCamera::Data::Repositories {
 	 * if recording is active.
 	 */
 	void StreamRepositoryImpl::ActiveStream::CaptureLoop() {
+		if (is_ip_camera) {
+			IpCameraClientLoop();
+			return;
+		}
 		int last_buf_index = -1;
 		while (is_streaming) {
+
 			// Dequeue a buffer.
 			v4l2_buffer buf{};
 			buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -1071,7 +1149,9 @@ namespace XCamera::Data::Repositories {
 			    virtual_sink.IsOpen() || (rotation != 0 || mirror) ||
 			    is_night_vision_active || is_chroma_key_active || is_fisheye_correction_active ||
 			    is_focus_peaking_active || is_zebra_stripes_active ||
-			    is_osd_timestamp_active || (zoom_level != 1.0) || (compositor_layout != 0);
+			    is_osd_timestamp_active || (zoom_level != 1.0) || (compositor_layout != 0) ||
+			    http_server_running || rtsp_server_running;
+
 
 			bool dma_buf_success = false;
 
@@ -1124,11 +1204,76 @@ namespace XCamera::Data::Repositories {
 				}
 
 				if (conversion_success) {
-					// Handle video recording: Queue processed frame to background thread.
-					if (is_recording) {
+					// Process HTTP MJPEG Clients
+					bool has_http_clients = false;
+					{
+						std::lock_guard<std::mutex> client_lock(http_clients_mutex);
+						has_http_clients = !http_client_sockets.empty();
+					}
+					if (has_http_clients) {
+						GdkPixbuf *pixbuf = gdk_pixbuf_new_from_data(
+							out_abgr, GDK_COLORSPACE_RGB, TRUE, 8, dst_width, dst_height, dst_width * 4, nullptr, nullptr
+						);
+						if (pixbuf) {
+							gchar *jpeg_buf = nullptr;
+							gsize jpeg_size = 0;
+							GError *error = nullptr;
+							if (gdk_pixbuf_save_to_bufferv(pixbuf, &jpeg_buf, &jpeg_size, "jpeg", nullptr, nullptr, &error)) {
+								std::lock_guard<std::mutex> client_lock(http_clients_mutex);
+								for (auto it_sock = http_client_sockets.begin(); it_sock != http_client_sockets.end(); ) {
+									int client_fd = *it_sock;
+									std::string boundary_hdr = "\r\n--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + std::to_string(jpeg_size) + "\r\n\r\n";
+									int sent1 = send(client_fd, boundary_hdr.c_str(), boundary_hdr.length(), MSG_NOSIGNAL);
+									int sent2 = send(client_fd, jpeg_buf, jpeg_size, MSG_NOSIGNAL);
+									if (sent1 < 0 || sent2 < 0) {
+										close(client_fd);
+										it_sock = http_client_sockets.erase(it_sock);
+									} else {
+										++it_sock;
+									}
+								}
+								g_free(jpeg_buf);
+							}
+							g_object_unref(pixbuf);
+						}
+					}
+
+					// Handle video recording & RTSP server streaming: Queue processed frame to background thread.
+					bool has_rtsp_clients = false;
+					{
+						std::lock_guard<std::mutex> client_lock(rtsp_clients_mutex);
+						has_rtsp_clients = !rtsp_client_sockets.empty();
+					}
+					bool needs_encoding = is_recording || has_rtsp_clients;
+
+					if (needs_encoding) {
 						std::lock_guard<std::mutex> lock(record_mutex);
-						if (is_recording && !is_recording_paused && record_thread_running) {
-							// Deep-copy the processed frame for the background encoder.
+						if (!record_thread_running) {
+							if (!video_encoder) {
+								XCamera::Data::Encoders::HardwareCodecType preferred = XCamera::Data::Encoders::HwVideoEncoder::DetectBestAvailableEncoder();
+								uint32_t target_bitrate = dst_width * dst_height * 4;
+								if (preferred == XCamera::Data::Encoders::HardwareCodecType::VaApi) {
+									video_encoder = std::make_unique<XCamera::Data::Encoders::VaApiVideoEncoder>();
+									if (!video_encoder->Initialize(dst_width, dst_height, target_bitrate, 30)) {
+										video_encoder = std::make_unique<XCamera::Data::Encoders::SoftwareVideoEncoder>();
+										video_encoder->Initialize(dst_width, dst_height, target_bitrate, 30);
+									}
+								} else if (preferred == XCamera::Data::Encoders::HardwareCodecType::V4L2M2M) {
+									video_encoder = std::make_unique<XCamera::Data::Encoders::V4L2M2MVideoEncoder>();
+									if (!video_encoder->Initialize(dst_width, dst_height, target_bitrate, 30)) {
+										video_encoder = std::make_unique<XCamera::Data::Encoders::SoftwareVideoEncoder>();
+										video_encoder->Initialize(dst_width, dst_height, target_bitrate, 30);
+									}
+								} else {
+									video_encoder = std::make_unique<XCamera::Data::Encoders::SoftwareVideoEncoder>();
+									video_encoder->Initialize(dst_width, dst_height, target_bitrate, 30);
+								}
+							}
+							record_thread_running = true;
+							record_thread = std::thread(&ActiveStream::RecordLoop, this);
+						}
+
+						if (record_thread_running && (!is_recording_paused || has_rtsp_clients)) {
 							std::vector<uint8_t> frame_copy(out_abgr, out_abgr + (dst_width * dst_height * 4));
 							{
 								std::lock_guard<std::mutex> q_lock(record_queue_mutex);
@@ -1141,6 +1286,7 @@ namespace XCamera::Data::Repositories {
 							record_queue_cv.notify_one();
 						}
 					}
+
 
 					// Phase 5.3: SIMD Multi-Camera Compositor
 					multi_cam_compositor.ProcessFrame(out_abgr, dst_width, dst_height);
@@ -1836,6 +1982,10 @@ namespace XCamera::Data::Repositories {
       it->second->is_fisheye_correction_active = enable;
     }
   }
+ 
+  void StreamRepositoryImpl::SetCompositorLayout(int64_t textureId, int layoutMode) {
+    // Stub implementation
+  }
 
 
 
@@ -1930,9 +2080,12 @@ namespace XCamera::Data::Repositories {
 				g_warning("[XCamera] RecordLoop: Encoder failed to produce frames. Falling back to Software encoder.");
 				video_encoder->Uninitialize();
 
+				bool is_swapped = (rotation == 90 || rotation == 270);
+				uint32_t current_width = is_swapped ? height : width;
+				uint32_t current_height = is_swapped ? width : height;
 				auto sw_enc = std::make_unique<XCamera::Data::Encoders::SoftwareVideoEncoder>();
-				uint32_t target_bitrate = width * height * 4;
-				if (sw_enc->Initialize(width, height, target_bitrate, 30)) {
+				uint32_t target_bitrate = current_width * current_height * 4;
+				if (sw_enc->Initialize(current_width, current_height, target_bitrate, 30)) {
 					video_encoder = std::move(sw_enc);
 					encode_success = video_encoder->EncodeFrame(frame.data(), nalu_data, is_keyframe);
 				} else {
@@ -1941,12 +2094,22 @@ namespace XCamera::Data::Repositories {
 			}
 
 			if (encode_success && !nalu_data.empty()) {
-					int64_t current_time_ms = getCurrentTimeMs();
-					
-					// Push to pre-roll ring buffer
-					pre_roll_buffer.PushFrame(current_time_ms, is_keyframe, nalu_data.data(), nalu_data.size());
+				bool has_rtsp = false;
+				{
+					std::lock_guard<std::mutex> lock(rtsp_clients_mutex);
+					has_rtsp = !rtsp_client_sockets.empty();
+				}
+				if (has_rtsp) {
+					SendH264NalusRtp(nalu_data);
+				}
 
-					// Write to MP4 file via minimp4 muxer
+				int64_t current_time_ms = getCurrentTimeMs();
+				
+				// Push to pre-roll ring buffer
+				pre_roll_buffer.PushFrame(current_time_ms, is_keyframe, nalu_data.data(), nalu_data.size());
+
+				// Write to MP4 file via minimp4 muxer
+
 					std::lock_guard<std::mutex> lock(record_mutex);
 					if (is_recording && !is_recording_paused && mp4_mux) {
 						// Calculate frame duration
@@ -1970,4 +2133,815 @@ namespace XCamera::Data::Repositories {
 
 		g_message("[XCamera] RecordLoop: Background recording thread stopped.");
 	}
+
+	bool StreamRepositoryImpl::StartRtspServer(
+		int64_t textureId,
+		int port,
+		const std::string &path
+	) {
+		std::lock_guard<std::mutex> lock(streams_mutex_);
+		auto it = active_streams_.find(textureId);
+		if (it == active_streams_.end()) {
+			return false;
+		}
+		ActiveStream *stream = it->second.get();
+		if (stream->rtsp_server_running) {
+			return true;
+		}
+		stream->rtsp_server_port = port;
+		stream->rtsp_server_path = path;
+		stream->rtsp_server_running = true;
+		stream->rtsp_server_thread = std::thread(&ActiveStream::RtspServerLoop, stream);
+		return true;
+	}
+
+	void StreamRepositoryImpl::StopRtspServer(int64_t textureId) {
+		std::lock_guard<std::mutex> lock(streams_mutex_);
+		auto it = active_streams_.find(textureId);
+		if (it != active_streams_.end()) {
+			ActiveStream *stream = it->second.get();
+			stream->rtsp_server_running = false;
+			if (stream->rtsp_listen_fd >= 0) {
+				close(stream->rtsp_listen_fd);
+				stream->rtsp_listen_fd = -1;
+			}
+			if (stream->rtsp_server_thread.joinable()) {
+				stream->rtsp_server_thread.join();
+			}
+			std::lock_guard<std::mutex> client_lock(stream->rtsp_clients_mutex);
+			for (int sock : stream->rtsp_client_sockets) {
+				close(sock);
+			}
+			stream->rtsp_client_sockets.clear();
+		}
+	}
+
+	bool StreamRepositoryImpl::StartHttpMjpegServer(
+		int64_t textureId,
+		int port,
+		const std::string &path
+	) {
+		std::lock_guard<std::mutex> lock(streams_mutex_);
+		auto it = active_streams_.find(textureId);
+		if (it == active_streams_.end()) {
+			return false;
+		}
+		ActiveStream *stream = it->second.get();
+		if (stream->http_server_running) {
+			return true;
+		}
+		stream->http_server_port = port;
+		stream->http_server_path = path;
+		stream->http_server_running = true;
+		stream->http_server_thread = std::thread(&ActiveStream::HttpMjpegServerLoop, stream);
+		return true;
+	}
+
+	void StreamRepositoryImpl::StopHttpMjpegServer(int64_t textureId) {
+		std::lock_guard<std::mutex> lock(streams_mutex_);
+		auto it = active_streams_.find(textureId);
+		if (it != active_streams_.end()) {
+			ActiveStream *stream = it->second.get();
+			stream->http_server_running = false;
+			if (stream->http_listen_fd >= 0) {
+				close(stream->http_listen_fd);
+				stream->http_listen_fd = -1;
+			}
+			if (stream->http_server_thread.joinable()) {
+				stream->http_server_thread.join();
+			}
+			std::lock_guard<std::mutex> client_lock(stream->http_clients_mutex);
+			for (int sock : stream->http_client_sockets) {
+				close(sock);
+			}
+			stream->http_client_sockets.clear();
+		}
+	}
+
+	void StreamRepositoryImpl::ActiveStream::HttpMjpegServerLoop() {
+		int server_fd = socket(AF_INET, SOCK_STREAM, 0);
+		if (server_fd < 0) return;
+		http_listen_fd = server_fd;
+
+		int opt = 1;
+		setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
+		struct sockaddr_in address{};
+		address.sin_family = AF_INET;
+		address.sin_addr.s_addr = INADDR_ANY;
+		address.sin_port = htons(http_server_port);
+
+		if (bind(server_fd, (struct sockaddr *)&address, sizeof(address)) < 0) {
+			close(server_fd);
+			http_listen_fd = -1;
+			return;
+		}
+
+		if (listen(server_fd, 5) < 0) {
+			close(server_fd);
+			http_listen_fd = -1;
+			return;
+		}
+
+		g_message("[XCamera] HTTP MJPEG server listening on port %d, path %s", http_server_port, http_server_path.c_str());
+
+		while (http_server_running) {
+			fd_set fds;
+			FD_ZERO(&fds);
+			FD_SET(server_fd, &fds);
+			struct timeval tv{};
+			tv.tv_sec = 0;
+			tv.tv_usec = 100000; // 100ms timeout
+
+			int r = select(server_fd + 1, &fds, nullptr, nullptr, &tv);
+			if (r < 0) {
+				if (errno == EINTR) continue;
+				break;
+			}
+			if (r == 0) {
+				continue;
+			}
+
+			struct sockaddr_in client_addr{};
+			socklen_t addr_len = sizeof(client_addr);
+			int client_fd = accept(server_fd, (struct sockaddr *)&client_addr, &addr_len);
+			if (client_fd < 0) {
+				if (!http_server_running) break;
+				if (errno == EBADF || errno == EINVAL || errno == ENOTSOCK || errno == EOPNOTSUPP) {
+					g_warning("[XCamera] HTTP MJPEG server accept fatal error: %d. Terminating loop.", errno);
+					break;
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(50));
+				continue;
+			}
+
+			// Read request (basic GET)
+			char buf[1024] = {0};
+			int bytes_read = recv(client_fd, buf, sizeof(buf) - 1, 0);
+			if (bytes_read <= 0) {
+				close(client_fd);
+				continue;
+			}
+
+			std::string request(buf);
+			if (request.find("GET " + http_server_path) != std::string::npos || request.find("GET / ") != std::string::npos || request.find("GET /live") != std::string::npos) {
+				// Send MJPEG Headers
+				std::string response_headers =
+					"HTTP/1.1 200 OK\r\n"
+					"Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
+					"Connection: close\r\n"
+					"Cache-Control: no-store, no-cache, must-revalidate, pre-check=0, post-check=0, max-age=0\r\n"
+					"Pragma: no-cache\r\n\r\n";
+				send(client_fd, response_headers.c_str(), response_headers.length(), 0);
+
+				std::lock_guard<std::mutex> client_lock(http_clients_mutex);
+				http_client_sockets.push_back(client_fd);
+			} else {
+				std::string bad_request = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+				send(client_fd, bad_request.c_str(), bad_request.length(), 0);
+				close(client_fd);
+			}
+		}
+
+		close(server_fd);
+		http_listen_fd = -1;
+	}
+
+	void StreamRepositoryImpl::ActiveStream::RtspServerLoop() {
+		int server_fd = socket(AF_INET, SOCK_STREAM, 0);
+		if (server_fd < 0) return;
+		rtsp_listen_fd = server_fd;
+
+		int opt = 1;
+		setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
+		struct sockaddr_in address{};
+		address.sin_family = AF_INET;
+		address.sin_addr.s_addr = INADDR_ANY;
+		address.sin_port = htons(rtsp_server_port);
+
+		if (bind(server_fd, (struct sockaddr *)&address, sizeof(address)) < 0) {
+			close(server_fd);
+			rtsp_listen_fd = -1;
+			return;
+		}
+
+		if (listen(server_fd, 5) < 0) {
+			close(server_fd);
+			rtsp_listen_fd = -1;
+			return;
+		}
+
+		g_message("[XCamera] RTSP server listening on port %d, path %s", rtsp_server_port, rtsp_server_path.c_str());
+
+		while (rtsp_server_running) {
+			fd_set fds;
+			FD_ZERO(&fds);
+			FD_SET(server_fd, &fds);
+			struct timeval tv{};
+			tv.tv_sec = 0;
+			tv.tv_usec = 100000; // 100ms timeout
+
+			int r = select(server_fd + 1, &fds, nullptr, nullptr, &tv);
+			if (r < 0) {
+				if (errno == EINTR) continue;
+				break;
+			}
+			if (r == 0) {
+				continue;
+			}
+
+			struct sockaddr_in client_addr{};
+			socklen_t addr_len = sizeof(client_addr);
+			int client_fd = accept(server_fd, (struct sockaddr *)&client_addr, &addr_len);
+			if (client_fd < 0) {
+				if (!rtsp_server_running) break;
+				if (errno == EBADF || errno == EINVAL || errno == ENOTSOCK || errno == EOPNOTSUPP) {
+					g_warning("[XCamera] RTSP server accept fatal error: %d. Terminating loop.", errno);
+					break;
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(50));
+				continue;
+			}
+
+			std::thread([this, client_fd]() {
+				char req_buf[2048] = {0};
+				std::string session_id = "12345678";
+				bool playing = false;
+
+				while (rtsp_server_running) {
+					int bytes = recv(client_fd, req_buf, sizeof(req_buf) - 1, 0);
+					if (bytes <= 0) {
+						break;
+					}
+					req_buf[bytes] = '\0';
+					std::string req(req_buf);
+
+					std::string cseq = "1";
+					size_t cseq_pos = req.find("CSeq:");
+					if (cseq_pos != std::string::npos) {
+						size_t end_pos = req.find("\r\n", cseq_pos);
+						if (end_pos != std::string::npos) {
+							cseq = req.substr(cseq_pos + 5, end_pos - (cseq_pos + 5));
+							cseq.erase(0, cseq.find_first_not_of(" \t"));
+							cseq.erase(cseq.find_last_not_of(" \t") + 1);
+						}
+					}
+
+					std::string response;
+					if (req.find("OPTIONS") == 0) {
+						response = "RTSP/1.0 200 OK\r\n"
+						           "CSeq: " + cseq + "\r\n"
+						           "Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN\r\n\r\n";
+						send(client_fd, response.c_str(), response.length(), 0);
+					} else if (req.find("DESCRIBE") == 0) {
+						std::string sdp =
+							"v=0\r\n"
+							"o=- 0 0 IN IP4 127.0.0.1\r\n"
+							"s=XCamera H.264 Stream\r\n"
+							"c=IN IP4 0.0.0.0\r\n"
+							"t=0 0\r\n"
+							"m=video 0 RTP/AVP 96\r\n"
+							"a=rtpmap:96 H264/90000\r\n"
+							"a=control:track0\r\n";
+
+						response = "RTSP/1.0 200 OK\r\n"
+						           "CSeq: " + cseq + "\r\n"
+						           "Content-Type: application/sdp\r\n"
+						           "Content-Length: " + std::to_string(sdp.length()) + "\r\n\r\n" + sdp;
+						send(client_fd, response.c_str(), response.length(), 0);
+					} else if (req.find("SETUP") == 0) {
+						bool is_tcp = (req.find("TCP") != std::string::npos ||
+						               req.find("tcp") != std::string::npos ||
+						               req.find("interleaved") != std::string::npos ||
+						               req.find("Interleaved") != std::string::npos);
+						if (is_tcp) {
+							response = "RTSP/1.0 200 OK\r\n"
+							           "CSeq: " + cseq + "\r\n"
+							           "Session: " + session_id + "\r\n"
+							           "Transport: RTP/AVP/TCP;interleaved=0-1\r\n\r\n";
+							send(client_fd, response.c_str(), response.length(), 0);
+						} else {
+							response = "RTSP/1.0 461 Unsupported Transport\r\n"
+							           "CSeq: " + cseq + "\r\n\r\n";
+							send(client_fd, response.c_str(), response.length(), 0);
+						}
+					} else if (req.find("PLAY") == 0) {
+						response = "RTSP/1.0 200 OK\r\n"
+						           "CSeq: " + cseq + "\r\n"
+						           "Session: " + session_id + "\r\n\r\n";
+						send(client_fd, response.c_str(), response.length(), 0);
+						
+						std::lock_guard<std::mutex> lock(rtsp_clients_mutex);
+						rtsp_client_sockets.push_back(client_fd);
+						playing = true;
+						break;
+					} else if (req.find("TEARDOWN") == 0) {
+						response = "RTSP/1.0 200 OK\r\n"
+						           "CSeq: " + cseq + "\r\n\r\n";
+						send(client_fd, response.c_str(), response.length(), 0);
+						break;
+					} else {
+						response = "RTSP/1.0 400 Bad Request\r\nCSeq: " + cseq + "\r\n\r\n";
+						send(client_fd, response.c_str(), response.length(), 0);
+					}
+				}
+				if (!playing) {
+					close(client_fd);
+				}
+			}).detach();
+		}
+
+		close(server_fd);
+		rtsp_listen_fd = -1;
+	}
+
+	void StreamRepositoryImpl::ActiveStream::SendH264NalusRtp(const std::vector<uint8_t> &nalu_data) {
+		size_t i = 0;
+		while (i < nalu_data.size()) {
+			if (i + 4 <= nalu_data.size() && nalu_data[i] == 0 && nalu_data[i+1] == 0 && nalu_data[i+2] == 0 && nalu_data[i+3] == 1) {
+				i += 4;
+			} else if (i + 3 <= nalu_data.size() && nalu_data[i] == 0 && nalu_data[i+1] == 0 && nalu_data[i+2] == 1) {
+				i += 3;
+			} else {
+				i++;
+				continue;
+			}
+
+			size_t nalu_start = i;
+			while (i < nalu_data.size()) {
+				if (i + 4 <= nalu_data.size() && nalu_data[i] == 0 && nalu_data[i+1] == 0 && nalu_data[i+2] == 0 && nalu_data[i+3] == 1) {
+					break;
+				}
+				if (i + 3 <= nalu_data.size() && nalu_data[i] == 0 && nalu_data[i+1] == 0 && nalu_data[i+2] == 1) {
+					break;
+				}
+				i++;
+			}
+			size_t nalu_size = i - nalu_start;
+			if (nalu_size > 0) {
+				SendNaluRtp(nalu_data.data() + nalu_start, nalu_size);
+			}
+		}
+		rtsp_rtp_ts += 3000;
+	}
+
+	void StreamRepositoryImpl::ActiveStream::SendNaluRtp(const uint8_t *nalu, size_t size) {
+		const size_t max_rtp_payload = 1400;
+		uint8_t nalu_hdr = nalu[0];
+
+		std::lock_guard<std::mutex> client_lock(rtsp_clients_mutex);
+		if (rtsp_client_sockets.empty()) return;
+
+		if (size <= max_rtp_payload) {
+			std::vector<uint8_t> packet(16 + size);
+			packet[0] = '$';
+			packet[1] = 0;
+			uint16_t total_len = 12 + size;
+			packet[2] = (total_len >> 8) & 0xFF;
+			packet[3] = total_len & 0xFF;
+
+			packet[4] = 0x80;
+			packet[5] = 96 | 0x80;
+			packet[6] = (rtsp_rtp_seq >> 8) & 0xFF;
+			packet[7] = rtsp_rtp_seq & 0xFF;
+			packet[8] = (rtsp_rtp_ts >> 24) & 0xFF;
+			packet[9] = (rtsp_rtp_ts >> 16) & 0xFF;
+			packet[10] = (rtsp_rtp_ts >> 8) & 0xFF;
+			packet[11] = rtsp_rtp_ts & 0xFF;
+			packet[12] = (rtsp_ssrc >> 24) & 0xFF;
+			packet[13] = (rtsp_ssrc >> 16) & 0xFF;
+			packet[14] = (rtsp_ssrc >> 8) & 0xFF;
+			packet[15] = rtsp_ssrc & 0xFF;
+
+			memcpy(packet.data() + 16, nalu, size);
+			rtsp_rtp_seq++;
+
+			for (auto it = rtsp_client_sockets.begin(); it != rtsp_client_sockets.end(); ) {
+				if (send(*it, packet.data(), packet.size(), MSG_NOSIGNAL) < 0) {
+					close(*it);
+					it = rtsp_client_sockets.erase(it);
+				} else {
+					++it;
+				}
+			}
+		} else {
+			size_t offset = 1;
+			bool first = true;
+
+			while (offset < size) {
+				size_t chunk_size = size - offset;
+				if (chunk_size > max_rtp_payload) {
+					chunk_size = max_rtp_payload;
+				}
+				bool last = (offset + chunk_size == size);
+
+				std::vector<uint8_t> packet(4 + 12 + 2 + chunk_size);
+				packet[0] = '$';
+				packet[1] = 0;
+				uint16_t total_len = 12 + 2 + chunk_size;
+				packet[2] = (total_len >> 8) & 0xFF;
+				packet[3] = total_len & 0xFF;
+
+				packet[4] = 0x80;
+				packet[5] = 96 | (last ? 0x80 : 0);
+				packet[6] = (rtsp_rtp_seq >> 8) & 0xFF;
+				packet[7] = rtsp_rtp_seq & 0xFF;
+				packet[8] = (rtsp_rtp_ts >> 24) & 0xFF;
+				packet[9] = (rtsp_rtp_ts >> 16) & 0xFF;
+				packet[10] = (rtsp_rtp_ts >> 8) & 0xFF;
+				packet[11] = rtsp_rtp_ts & 0xFF;
+				packet[12] = (rtsp_ssrc >> 24) & 0xFF;
+				packet[13] = (rtsp_ssrc >> 16) & 0xFF;
+				packet[14] = (rtsp_ssrc >> 8) & 0xFF;
+				packet[15] = rtsp_ssrc & 0xFF;
+
+				packet[16] = (nalu_hdr & 0x60) | 28;
+				uint8_t fu_hdr = (first ? 0x80 : 0) | (last ? 0x40 : 0) | (nalu_hdr & 0x1F);
+				packet[17] = fu_hdr;
+
+				memcpy(packet.data() + 18, nalu + offset, chunk_size);
+
+				rtsp_rtp_seq++;
+				first = false;
+				offset += chunk_size;
+
+				for (auto it = rtsp_client_sockets.begin(); it != rtsp_client_sockets.end(); ) {
+					if (send(*it, packet.data(), packet.size(), MSG_NOSIGNAL) < 0) {
+						close(*it);
+						it = rtsp_client_sockets.erase(it);
+					} else {
+						++it;
+					}
+				}
+			}
+		}
+	}
+
+	void StreamRepositoryImpl::ActiveStream::IpCameraClientLoop() {
+		if (ip_camera_url.rfind("http://", 0) == 0 || ip_camera_url.rfind("https://", 0) == 0) {
+			std::string host, path;
+			int port = 80;
+			size_t start_pos = (ip_camera_url.rfind("https://", 0) == 0) ? 8 : 7;
+			size_t slash_pos = ip_camera_url.find("/", start_pos);
+			std::string host_port;
+			if (slash_pos == std::string::npos) {
+				host_port = ip_camera_url.substr(start_pos);
+				path = "/";
+			} else {
+				host_port = ip_camera_url.substr(start_pos, slash_pos - start_pos);
+				path = ip_camera_url.substr(slash_pos);
+			}
+
+			size_t colon_pos = host_port.find(":");
+			if (colon_pos == std::string::npos) {
+				host = host_port;
+				port = (start_pos == 8) ? 443 : 80;
+			} else {
+				host = host_port.substr(0, colon_pos);
+				port = std::stoi(host_port.substr(colon_pos + 1));
+			}
+
+			int client_fd = socket(AF_INET, SOCK_STREAM, 0);
+			if (client_fd < 0) return;
+
+			struct hostent *server = gethostbyname(host.c_str());
+			if (!server) {
+				close(client_fd);
+				return;
+			}
+
+			struct sockaddr_in serv_addr{};
+			serv_addr.sin_family = AF_INET;
+			serv_addr.sin_port = htons(port);
+			memcpy(&serv_addr.sin_addr.s_addr, server->h_addr, server->h_length);
+
+			if (connect(client_fd, (struct sockaddr *)&serv_addr, sizeof(serv_addr)) < 0) {
+				close(client_fd);
+				return;
+			}
+
+			std::string get_req = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: keep-alive\r\n\r\n";
+			send(client_fd, get_req.c_str(), get_req.length(), 0);
+
+			std::vector<uint8_t> buffer;
+			uint8_t read_buf[4096];
+
+			while (is_streaming) {
+				int bytes = recv(client_fd, read_buf, sizeof(read_buf), 0);
+				if (bytes <= 0) break;
+
+				buffer.insert(buffer.end(), read_buf, read_buf + bytes);
+
+				while (true) {
+					if (buffer.size() < 4) break;
+
+					size_t soi_pos = std::string::npos;
+					for (size_t i = 0; i + 1 < buffer.size(); ++i) {
+						if (buffer[i] == 0xFF && buffer[i+1] == 0xD8) {
+							soi_pos = i;
+							break;
+						}
+					}
+
+					if (soi_pos == std::string::npos) {
+						buffer.erase(buffer.begin(), buffer.end() - 1);
+						break;
+					}
+
+					size_t eoi_pos = std::string::npos;
+					for (size_t i = soi_pos + 2; i + 1 < buffer.size(); ++i) {
+						if (buffer[i] == 0xFF && buffer[i+1] == 0xD9) {
+							eoi_pos = i + 2;
+							break;
+						}
+					}
+
+					if (eoi_pos == std::string::npos) {
+						if (soi_pos > 0) {
+							buffer.erase(buffer.begin(), buffer.begin() + soi_pos);
+						}
+						break;
+					}
+
+					size_t jpeg_len = eoi_pos - soi_pos;
+					const uint8_t *jpeg_data = buffer.data() + soi_pos;
+
+					GdkPixbufLoader *loader = gdk_pixbuf_loader_new();
+					if (loader) {
+						if (gdk_pixbuf_loader_write(loader, jpeg_data, jpeg_len, nullptr)) {
+							gdk_pixbuf_loader_close(loader, nullptr);
+							GdkPixbuf *pixbuf = gdk_pixbuf_loader_get_pixbuf(loader);
+							if (pixbuf) {
+								int w = gdk_pixbuf_get_width(pixbuf);
+								int h = gdk_pixbuf_get_height(pixbuf);
+								guchar *pixels = gdk_pixbuf_get_pixels(pixbuf);
+								int rowstride = gdk_pixbuf_get_rowstride(pixbuf);
+								int n_channels = gdk_pixbuf_get_n_channels(pixbuf);
+
+								uint8_t *out_abgr = x_camera_texture_get_back_buffer(texture, w, h);
+								if (out_abgr) {
+									if (n_channels == 4) {
+										memcpy(out_abgr, pixels, w * h * 4);
+									} else if (n_channels == 3) {
+										for (int y = 0; y < h; ++y) {
+											for (int x = 0; x < w; ++x) {
+												out_abgr[(y * w + x) * 4 + 0] = pixels[y * rowstride + x * 3 + 0];
+												out_abgr[(y * w + x) * 4 + 1] = pixels[y * rowstride + x * 3 + 1];
+												out_abgr[(y * w + x) * 4 + 2] = pixels[y * rowstride + x * 3 + 2];
+												out_abgr[(y * w + x) * 4 + 3] = 255;
+											}
+										}
+									}
+									if (!is_preview_paused) {
+										x_camera_texture_swap_buffers(texture);
+										fl_texture_registrar_mark_texture_frame_available(texture_registrar, FL_TEXTURE(texture));
+									}
+								}
+							}
+						}
+						g_object_unref(loader);
+					}
+
+					buffer.erase(buffer.begin(), buffer.begin() + eoi_pos);
+				}
+				usleep(5000);
+			}
+
+			close(client_fd);
+		}
+		else if (ip_camera_url.rfind("rtsp://", 0) == 0) {
+			std::string host, path, username, password;
+			int port = 554;
+			size_t start_pos = 7;
+			
+			size_t at_pos = ip_camera_url.find("@", start_pos);
+			if (at_pos != std::string::npos) {
+				std::string creds = ip_camera_url.substr(start_pos, at_pos - start_pos);
+				size_t colon_pos = creds.find(":");
+				if (colon_pos != std::string::npos) {
+					username = creds.substr(0, colon_pos);
+					password = creds.substr(colon_pos + 1);
+				} else {
+					username = creds;
+				}
+				start_pos = at_pos + 1;
+			}
+
+			size_t slash_pos = ip_camera_url.find("/", start_pos);
+			std::string host_port;
+			if (slash_pos == std::string::npos) {
+				host_port = ip_camera_url.substr(start_pos);
+				path = "/";
+			} else {
+				host_port = ip_camera_url.substr(start_pos, slash_pos - start_pos);
+				path = ip_camera_url.substr(slash_pos);
+			}
+
+			size_t colon_pos = host_port.find(":");
+			if (colon_pos == std::string::npos) {
+				host = host_port;
+			} else {
+				host = host_port.substr(0, colon_pos);
+				port = std::stoi(host_port.substr(colon_pos + 1));
+			}
+
+			int client_fd = socket(AF_INET, SOCK_STREAM, 0);
+			if (client_fd < 0) return;
+
+			struct hostent *server = gethostbyname(host.c_str());
+			if (!server) {
+				close(client_fd);
+				return;
+			}
+
+			struct sockaddr_in serv_addr{};
+			serv_addr.sin_family = AF_INET;
+			serv_addr.sin_port = htons(port);
+			memcpy(&serv_addr.sin_addr.s_addr, server->h_addr, server->h_length);
+
+			if (connect(client_fd, (struct sockaddr *)&serv_addr, sizeof(serv_addr)) < 0) {
+				close(client_fd);
+				return;
+			}
+
+			auto rtsp_request = [&](const std::string& method, const std::string& extra_headers = "") -> std::string {
+				static int cseq_num = 1;
+				std::string req = method + " " + ip_camera_url + " RTSP/1.0\r\n"
+				                  "CSeq: " + std::to_string(cseq_num++) + "\r\n"
+				                  "User-Agent: XCameraClient/1.0\r\n" + extra_headers + "\r\n";
+				send(client_fd, req.c_str(), req.length(), 0);
+				char resp_buf[2048] = {0};
+				int bytes = recv(client_fd, resp_buf, sizeof(resp_buf) - 1, 0);
+				return (bytes > 0) ? std::string(resp_buf, bytes) : "";
+			};
+
+			rtsp_request("OPTIONS");
+			std::string describe_resp = rtsp_request("DESCRIBE", "Accept: application/sdp\r\n");
+			
+			std::string control_track = "track0";
+			size_t track_pos = describe_resp.find("a=control:");
+			if (track_pos != std::string::npos) {
+				size_t end_pos = describe_resp.find("\r\n", track_pos);
+				if (end_pos != std::string::npos) {
+					control_track = describe_resp.substr(track_pos + 10, end_pos - (track_pos + 10));
+				}
+			}
+
+			std::string control_url = ip_camera_url;
+			if (control_track.find("rtsp://") == 0) {
+				control_url = control_track;
+			} else {
+				if (control_url.back() != '/' && control_track.front() != '/') {
+					control_url += "/";
+				}
+				control_url += control_track;
+			}
+
+			static int cseq_num = 3;
+			std::string setup_req = "SETUP " + control_url + " RTSP/1.0\r\n"
+			                        "CSeq: " + std::to_string(cseq_num++) + "\r\n"
+			                        "Transport: RTP/AVP/TCP;interleaved=0-1\r\n"
+			                        "User-Agent: XCameraClient/1.0\r\n\r\n";
+			send(client_fd, setup_req.c_str(), setup_req.length(), 0);
+			char resp_buf[1024] = {0};
+			int setup_bytes = recv(client_fd, resp_buf, sizeof(resp_buf) - 1, 0);
+			std::string setup_resp(resp_buf, setup_bytes > 0 ? setup_bytes : 0);
+
+			std::string session_id;
+			size_t sess_pos = setup_resp.find("Session:");
+			if (sess_pos != std::string::npos) {
+				size_t end_pos = setup_resp.find(";", sess_pos);
+				if (end_pos == std::string::npos) end_pos = setup_resp.find("\r\n", sess_pos);
+				if (end_pos != std::string::npos) {
+					session_id = setup_resp.substr(sess_pos + 8, end_pos - (sess_pos + 8));
+					session_id.erase(0, session_id.find_first_not_of(" \t"));
+					session_id.erase(session_id.find_last_not_of(" \t") + 1);
+				}
+			}
+
+			std::string play_req = "PLAY " + ip_camera_url + " RTSP/1.0\r\n"
+			                       "CSeq: " + std::to_string(cseq_num++) + "\r\n"
+			                       "Session: " + session_id + "\r\n"
+			                       "User-Agent: XCameraClient/1.0\r\n\r\n";
+			send(client_fd, play_req.c_str(), play_req.length(), 0);
+			recv(client_fd, resp_buf, sizeof(resp_buf), 0);
+
+			ISVCDecoder* decoder = nullptr;
+			WelsCreateDecoder(&decoder);
+			if (decoder) {
+				SDecodingParam param = {0};
+				param.eEcActiveIdc = ERROR_CON_DISABLE;
+				decoder->Initialize(&param);
+			}
+
+			std::vector<uint8_t> rtp_packet;
+			std::vector<uint8_t> reconstructed_nalu;
+
+			while (is_streaming && decoder) {
+				uint8_t magic;
+				if (recv(client_fd, &magic, 1, 0) <= 0) break;
+				if (magic != '$') continue;
+
+				uint8_t channel;
+				if (recv(client_fd, &channel, 1, 0) <= 0) break;
+
+				uint16_t len;
+				if (recv(client_fd, &len, 2, 0) <= 0) break;
+				len = ntohs(len);
+
+				rtp_packet.resize(len);
+				size_t read_bytes = 0;
+				while (read_bytes < len) {
+					int r = recv(client_fd, rtp_packet.data() + read_bytes, len - read_bytes, 0);
+					if (r <= 0) break;
+					read_bytes += r;
+				}
+
+				if (channel == 0 && read_bytes == len) {
+					if (len > 12) {
+						const uint8_t *payload = rtp_packet.data() + 12;
+						size_t payload_len = len - 12;
+
+						uint8_t nal_type = payload[0] & 0x1F;
+
+						if (nal_type >= 1 && nal_type <= 23) {
+							std::vector<uint8_t> nalu(4 + payload_len);
+							nalu[0] = 0; nalu[1] = 0; nalu[2] = 0; nalu[3] = 1;
+							memcpy(nalu.data() + 4, payload, payload_len);
+
+							unsigned char* pData[3] = {nullptr};
+							SBufferInfo sDstBufInfo = {0};
+							decoder->DecodeFrameNoDelay(nalu.data(), nalu.size(), pData, &sDstBufInfo);
+							if (sDstBufInfo.iBufferStatus == 1) {
+								int w = sDstBufInfo.UsrData.sSystemBuffer.iWidth;
+								int h = sDstBufInfo.UsrData.sSystemBuffer.iHeight;
+								uint8_t *out_abgr = x_camera_texture_get_back_buffer(texture, w, h);
+								if (out_abgr) {
+									libyuv::I420ToABGR(
+										pData[0], sDstBufInfo.UsrData.sSystemBuffer.iStride[0],
+										pData[1], sDstBufInfo.UsrData.sSystemBuffer.iStride[1],
+										pData[2], sDstBufInfo.UsrData.sSystemBuffer.iStride[1],
+										out_abgr, w * 4, w, h
+									);
+									if (!is_preview_paused) {
+										x_camera_texture_swap_buffers(texture);
+										fl_texture_registrar_mark_texture_frame_available(texture_registrar, FL_TEXTURE(texture));
+									}
+								}
+							}
+						} else if (nal_type == 28) {
+							uint8_t fu_indicator = payload[0];
+							uint8_t fu_header = payload[1];
+							bool start_bit = (fu_header & 0x80) != 0;
+							bool end_bit = (fu_header & 0x40) != 0;
+							uint8_t actual_nal_type = fu_header & 0x1F;
+
+							if (start_bit) {
+								reconstructed_nalu.clear();
+								reconstructed_nalu.push_back(0);
+								reconstructed_nalu.push_back(0);
+								reconstructed_nalu.push_back(0);
+								reconstructed_nalu.push_back(1);
+								reconstructed_nalu.push_back((fu_indicator & 0xE0) | actual_nal_type);
+							}
+
+							reconstructed_nalu.insert(reconstructed_nalu.end(), payload + 2, payload + payload_len);
+
+							if (end_bit) {
+								unsigned char* pData[3] = {nullptr};
+								SBufferInfo sDstBufInfo = {0};
+								decoder->DecodeFrameNoDelay(reconstructed_nalu.data(), reconstructed_nalu.size(), pData, &sDstBufInfo);
+								if (sDstBufInfo.iBufferStatus == 1) {
+									int w = sDstBufInfo.UsrData.sSystemBuffer.iWidth;
+									int h = sDstBufInfo.UsrData.sSystemBuffer.iHeight;
+									uint8_t *out_abgr = x_camera_texture_get_back_buffer(texture, w, h);
+									if (out_abgr) {
+										libyuv::I420ToABGR(
+											pData[0], sDstBufInfo.UsrData.sSystemBuffer.iStride[0],
+											pData[1], sDstBufInfo.UsrData.sSystemBuffer.iStride[1],
+											pData[2], sDstBufInfo.UsrData.sSystemBuffer.iStride[1],
+											out_abgr, w * 4, w, h
+										);
+										if (!is_preview_paused) {
+											x_camera_texture_swap_buffers(texture);
+											fl_texture_registrar_mark_texture_frame_available(texture_registrar, FL_TEXTURE(texture));
+										}
+									}
+								}
+								reconstructed_nalu.clear();
+							}
+						}
+					}
+				}
+			}
+
+			if (decoder) {
+				decoder->Uninitialize();
+				WelsDestroyDecoder(decoder);
+			}
+			close(client_fd);
+		}
+	}
 } // namespace XCamera::Data::Repositories
+

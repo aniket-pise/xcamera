@@ -583,4 +583,56 @@ class CameraRepositoryImpl implements CameraRepository {
       throw CameraUnknownException(e.toString());
     }
   }
+
+  @override
+  Future<void> startRtspServer({
+    required int textureId,
+    required int port,
+    required String path,
+  }) async {
+    try {
+      await _nativeDataSource.startRtspServer(textureId, port, path);
+    } on PlatformException catch (e) {
+      throw CameraUnknownException(e.message ?? 'Failed to start RTSP server: ${e.code}');
+    } catch (e) {
+      throw CameraUnknownException(e.toString());
+    }
+  }
+
+  @override
+  Future<void> stopRtspServer({required int textureId}) async {
+    try {
+      await _nativeDataSource.stopRtspServer(textureId);
+    } on PlatformException catch (e) {
+      throw CameraUnknownException(e.message ?? 'Failed to stop RTSP server: ${e.code}');
+    } catch (e) {
+      throw CameraUnknownException(e.toString());
+    }
+  }
+
+  @override
+  Future<void> startHttpMjpegServer({
+    required int textureId,
+    required int port,
+    required String path,
+  }) async {
+    try {
+      await _nativeDataSource.startHttpMjpegServer(textureId, port, path);
+    } on PlatformException catch (e) {
+      throw CameraUnknownException(e.message ?? 'Failed to start HTTP MJPEG server: ${e.code}');
+    } catch (e) {
+      throw CameraUnknownException(e.toString());
+    }
+  }
+
+  @override
+  Future<void> stopHttpMjpegServer({required int textureId}) async {
+    try {
+      await _nativeDataSource.stopHttpMjpegServer(textureId);
+    } on PlatformException catch (e) {
+      throw CameraUnknownException(e.message ?? 'Failed to stop HTTP MJPEG server: ${e.code}');
+    } catch (e) {
+      throw CameraUnknownException(e.toString());
+    }
+  }
 }
